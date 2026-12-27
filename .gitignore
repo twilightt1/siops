@@ -1,0 +1,14 @@
+docs/research/*
+experiments/*
+docs/rfcs/*
+.DS_Store
+
+.venv/
+__pycache__/
+*.py[cod]
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+*.egg-info/

@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.5"
+          python-version: ${{ matrix.python-version }}
+      - name: Install locked dependencies
+        run: uv sync --locked
+      - name: Lint and check formatting
+        run: |
+          uv run --no-sync ruff check .
+          uv run --no-sync ruff format --check .
+      - name: Type check
+        run: uv run --no-sync mypy
+      - name: Test
+        run: uv run --no-sync pytest
+      - name: Audit dependencies
+        env:
+          PYTHON_VERSION: ${{ matrix.python-version }}
+        run: uv audit --locked --python-version "$PYTHON_VERSION"
+      - name: Build and smoke-test the wheel
+        env:
+          PYTHON_VERSION: ${{ matrix.python-version }}
+        run: |
+          uv build --python "$PYTHON_VERSION"
+          uv run --no-project --isolated --python "$PYTHON_VERSION" --with ./dist/*.whl sentinelops --version
