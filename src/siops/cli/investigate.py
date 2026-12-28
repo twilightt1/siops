@@ -28,6 +28,12 @@ def investigate_bundle(
         str | None,
         typer.Option(help="ISO 8601 timestamp. Defaults to the snapshot midpoint."),
     ] = None,
+    reference_end: Annotated[
+        str | None,
+        typer.Option(
+            help="ISO 8601 timestamp with offset ending the reference window."
+        ),
+    ] = None,
 ) -> None:
     """Rank possible root causes from local telemetry and emit JSON evidence."""
     try:
@@ -57,7 +63,9 @@ def investigate_bundle(
         )
         raise typer.Exit(code=1) from None
 
-    reference, incident = incident_windows(reader.incident, incident_at)
+    reference, incident = incident_windows(
+        reader.incident, incident_at, reference_end=reference_end
+    )
     model = (
         IsolationForestDetector()
         if detector is DetectorChoice.ISOLATION_FOREST

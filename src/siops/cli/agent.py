@@ -46,6 +46,12 @@ def investigate_agent(
     preserve_metric_attributes: Annotated[
         bool, typer.Option(help="Score each set of metric attributes separately.")
     ] = False,
+    reference_end: Annotated[
+        str | None,
+        typer.Option(
+            help="ISO 8601 timestamp with offset ending the reference window."
+        ),
+    ] = None,
 ) -> None:
     """Choose and audit telemetry queries, with optional local model reasoning."""
     try:
@@ -65,7 +71,9 @@ def investigate_agent(
             "Expected an Incident Bundle with a valid public manifest.", err=True
         )
         raise typer.Exit(code=1) from None
-    reference, incident = incident_windows(reader.incident, incident_at, window_seconds)
+    reference, incident = incident_windows(
+        reader.incident, incident_at, window_seconds, reference_end=reference_end
+    )
     inventory = reader.get_services()
     if inventory.status is Availability.UNAVAILABLE:
         typer.echo("Bundle service inventory is unavailable.", err=True)

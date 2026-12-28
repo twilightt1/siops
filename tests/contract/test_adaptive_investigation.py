@@ -239,6 +239,83 @@ def test_agent_cli_uses_explicit_incident_time_to_bound_evidence(
         assert not rejected.exists()
 
 
+def test_offline_cli_can_use_a_reference_ending_before_the_incident(
+    tmp_path: Path,
+) -> None:
+    _bundle(tmp_path)
+    evidence = tmp_path / "reference-evidence"
+    reference_end = START + timedelta(seconds=6)
+    pivot = MIDDLE + timedelta(seconds=1)
+    bundle = str(tmp_path / "ob-agent")
+    anchors = [
+        "--reference-end",
+        reference_end.astimezone(timezone(timedelta(hours=7))).isoformat(),
+        "--incident-at",
+        pivot.isoformat(),
+    ]
+    runner = CliRunner()
+    agent = runner.invoke(
+        app,
+        [
+            "agent",
+            bundle,
+            *anchors,
+            "--window-seconds",
+            "4",
+            "--queries",
+            "1",
+            "--evidence-dir",
+            str(evidence),
+        ],
+    )
+    assert agent.exit_code == 0, agent.output
+    report = json.loads(agent.stdout)
+    reference = TimeWindow(start=START + timedelta(seconds=2), end=reference_end)
+    incident = TimeWindow(start=pivot, end=pivot + timedelta(seconds=4))
+    assert TimeWindow.model_validate(report["reference"]) == reference
+    assert TimeWindow.model_validate(report["incident"]) == incident
+    (call,) = report["calls"]
+    assert TimeWindow.model_validate(call["window"]) == TimeWindow(
+        start=reference.start, end=incident.end
+    )
+    assert (evidence / f"{call['evidence']['artifact_id']}.json").is_file()
+    assert report["candidates"][0]["service"]["name"] == ORDERS.name
+
+    investigate = runner.invoke(app, ["investigate", bundle, *anchors])
+    assert investigate.exit_code == 0, investigate.output
+    report = json.loads(investigate.stdout)
+    assert TimeWindow.model_validate(report["reference"]) == TimeWindow(
+        start=START, end=reference_end
+    )
+    assert TimeWindow.model_validate(report["incident"]) == TimeWindow(
+        start=pivot, end=END
+    )
+    assert report["candidates"][0]["service"]["name"] == ORDERS.name
+
+    rejected = tmp_path / "invalid-reference-evidence"
+    for invalid in (
+        START.isoformat(),
+        (pivot + timedelta(seconds=1)).isoformat(),
+        reference_end.replace(tzinfo=None).isoformat(),
+    ):
+        failure = runner.invoke(
+            app,
+            [
+                "agent",
+                bundle,
+                "--incident-at",
+                pivot.isoformat(),
+                "--reference-end",
+                invalid,
+                "--evidence-dir",
+                str(rejected),
+            ],
+        )
+        assert failure.exit_code == 2, failure.output
+        assert "reference-end" in failure.output
+        assert not rejected.exists()
+
+
 def test_metric_attributes_keep_overlaid_series_distinct() -> None:
     def samples(window: TimeWindow, value: float) -> list[MetricPoint]:
         return [

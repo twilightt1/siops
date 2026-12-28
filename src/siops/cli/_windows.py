@@ -12,7 +12,11 @@ _TIMESTAMP = TypeAdapter[datetime](UtcTimestamp)
 
 
 def incident_windows(
-    metadata: Incident, incident_at: str | None, window_seconds: int | None = None
+    metadata: Incident,
+    incident_at: str | None,
+    window_seconds: int | None = None,
+    *,
+    reference_end: str | None = None,
 ) -> tuple[TimeWindow, TimeWindow]:
     start, end = metadata.observation_start, metadata.observation_end
     try:
@@ -28,6 +32,17 @@ def incident_windows(
             "Use a timezone-aware timestamp inside the bundle window.",
             param_hint="--incident-at",
         ) from error
+    reference_stop = pivot
+    if reference_end is not None:
+        try:
+            reference_stop = _TIMESTAMP.validate_python(reference_end)
+            if not start < reference_stop <= pivot:
+                raise ValueError("invalid reference end")
+        except ValueError as error:
+            raise typer.BadParameter(
+                "Use a timezone-aware timestamp after the bundle start and at or before the incident start.",
+                param_hint="--reference-end",
+            ) from error
     if window_seconds is not None:
         try:
             width = timedelta(seconds=window_seconds)
@@ -35,6 +50,6 @@ def incident_windows(
             raise typer.BadParameter(
                 "Window duration is too large.", param_hint="--window-seconds"
             ) from error
-        start = pivot - min(pivot - start, width)
+        start = reference_stop - min(reference_stop - start, width)
         end = pivot + min(end - pivot, width)
-    return TimeWindow(start=start, end=pivot), TimeWindow(start=pivot, end=end)
+    return TimeWindow(start=start, end=reference_stop), TimeWindow(start=pivot, end=end)

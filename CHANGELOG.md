@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0a12
+
+- Added `--reference-end` to `siops agent` and `siops investigate` so a known reference period can end before the incident starts.
+
 ## 0.1.0a11
 
 - Read and export local RCAEval RE2-Sock Shop Parquet cases using recorded metric bounds or an explicit observation window. Ground-truth lookup uses a separate evaluator API.
