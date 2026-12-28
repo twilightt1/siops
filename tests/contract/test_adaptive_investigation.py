@@ -8,6 +8,7 @@ from siops.agent.evidence import EvidenceStore
 from siops.agent.investigation import Investigator, Policy, StopReason
 from siops.agent.tools import InvestigationTools
 from siops.cli import app
+from siops.rca.detectors import RobustDetector
 from siops.telemetry import (
     Incident,
     LogRecord,
@@ -15,6 +16,7 @@ from siops.telemetry import (
     ServiceId,
     Signal,
     TimeWindow,
+    TraceSpan,
 )
 from siops.telemetry.bundle import write_incident_bundle
 from siops.telemetry.replay import ReplayReader
@@ -172,3 +174,133 @@ def test_agent_cli_defaults_to_fixed_and_persists_artifacts(tmp_path: Path) -> N
         (evidence / f"{call['evidence']['artifact_id']}.json").is_file()
         for call in report["calls"]
     )
+
+
+def test_metric_attributes_keep_overlaid_series_distinct() -> None:
+    def samples(window: TimeWindow, value: float) -> list[MetricPoint]:
+        return [
+            MetricPoint(
+                service=ORDERS,
+                source="fixture",
+                name="duration",
+                timestamp=window.start + timedelta(seconds=i),
+                value=measurement,
+                attributes={"method": method},
+            )
+            for i in range(4)
+            for method, measurement in (("GET", value), ("POST", 1))
+        ]
+
+    before, after = samples(REFERENCE, 1), samples(INCIDENT, 9)
+    collapsed = RobustDetector().score(before, after)
+    preserved = RobustDetector(preserve_attributes=True).score(before, after)
+    reversed_result = RobustDetector(preserve_attributes=True).score(
+        list(reversed(before)), list(reversed(after))
+    )
+    assert collapsed is not None and collapsed.score == 0
+    assert preserved is not None and preserved.score > 0
+    assert reversed_result == preserved
+
+
+def test_trace_challenger_uses_the_raw_runner_up_and_deduplicates_errors(
+    tmp_path: Path,
+) -> None:
+    def bundle(
+        duplicate_errors: bool, directory: Path, *, errors: bool
+    ) -> ReplayReader:
+        metrics = [
+            MetricPoint(
+                service=service,
+                source="fixture",
+                name="duration",
+                timestamp=window.start + timedelta(seconds=i),
+                value=(
+                    value
+                    if window == INCIDENT and service == ORDERS
+                    else value * 2
+                    if window == INCIDENT and method == "GET"
+                    else 1
+                ),
+                attributes={"method": method},
+            )
+            for service in (ORDERS, UI)
+            for window in (REFERENCE, INCIDENT)
+            for i in range(5)
+            for method, value in (("GET", 10), ("POST", 1.1))
+        ]
+        traces = [
+            TraceSpan(
+                service=UI,
+                source="fixture",
+                name="request",
+                trace_id=f"{window.start.timestamp()}-{i}",
+                span_id=f"{i}-{repeat}",
+                start=window.start + timedelta(seconds=i),
+                end=window.start + timedelta(seconds=i, milliseconds=50),
+                attributes={"otel.status_code": "ERROR"}
+                if errors and window == INCIDENT
+                else {},
+            )
+            for window in (REFERENCE, INCIDENT)
+            for i in range(4 if window == INCIDENT else 5)
+            for repeat in range(3 if duplicate_errors and window == INCIDENT else 1)
+        ]
+        return ReplayReader.from_bundle(
+            write_incident_bundle(
+                directory,
+                services=[ORDERS, UI],
+                metrics=metrics,
+                traces=traces,
+                incident=Incident(
+                    incident_id="trace-fixture",
+                    source="fixture",
+                    observation_start=START,
+                    observation_end=END,
+                    available_signals=(Signal.METRICS, Signal.TRACES),
+                ),
+            )
+        )
+
+    scores: dict[tuple[bool, ServiceId], float] = {}
+    for duplicate, name in ((False, "single"), (True, "duplicates")):
+        reader = bundle(duplicate, tmp_path / name, errors=True)
+        for attributes in (False, True):
+            store = EvidenceStore(tmp_path / f"{name}-{attributes}")
+            tools = InvestigationTools(
+                reader,
+                reader.incident,
+                [ORDERS, UI],
+                store,
+                max_queries=3,
+                timeout_seconds=10,
+            )
+            report = Investigator(
+                Policy.TRACE_CHALLENGER, preserve_metric_attributes=attributes
+            ).run(tools, [ORDERS, UI], reference=REFERENCE, incident=INCIDENT)
+            assert [(row.service, row.signal) for row in report.calls] == [
+                (ORDERS, Signal.METRICS),
+                (UI, Signal.METRICS),
+                (UI, Signal.TRACES),
+            ]
+            candidate = next(row for row in report.candidates if row.service == UI)
+            assert "traces" in {store.load(ref)["signal"] for ref in candidate.evidence}
+            key = (attributes, candidate.service)
+            if duplicate:
+                assert scores[key] == candidate.score
+            else:
+                scores[key] = candidate.score
+
+    healthy = bundle(False, tmp_path / "healthy", errors=False)
+    tools = InvestigationTools(
+        healthy,
+        healthy.incident,
+        [ORDERS, UI],
+        EvidenceStore(tmp_path / "healthy-evidence"),
+        max_queries=3,
+        timeout_seconds=10,
+    )
+    report = Investigator(Policy.TRACE_CHALLENGER).run(
+        tools, [ORDERS, UI], reference=REFERENCE, incident=INCIDENT
+    )
+    assert report.calls[-1].signal is Signal.TRACES and report.calls[-1].status == "ok"
+    assert [candidate.service for candidate in report.candidates] == [ORDERS]

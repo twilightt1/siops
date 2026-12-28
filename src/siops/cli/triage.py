@@ -7,6 +7,7 @@ from typing import Annotated
 
 import typer
 
+from siops.agent.investigation import Investigator, Policy
 from siops.alerts import ProbeOutcome
 from siops.triage import TriageSession, triage_probes
 from siops.watch import WatchEvent, watch_probes
@@ -32,6 +33,10 @@ def triage_capture(
     window_seconds: Annotated[int, typer.Option(min=1)] = 30,
     queries: Annotated[int, typer.Option(min=1)] = 5,
     timeout: Annotated[float, typer.Option(min=0.01)] = 30,
+    policy: Annotated[Policy, typer.Option()] = Policy.FIXED,
+    preserve_metric_attributes: Annotated[
+        bool, typer.Option(help="Score each set of metric attributes separately.")
+    ] = False,
 ) -> None:
     """Detect probe failure episodes and capture and investigate their telemetry."""
     try:
@@ -45,6 +50,9 @@ def triage_capture(
             window=timedelta(seconds=window_seconds),
             max_queries=queries,
             timeout=timeout,
+            investigator=Investigator(
+                policy, preserve_metric_attributes=preserve_metric_attributes
+            ),
         )
     except ModuleNotFoundError as error:
         if error.name != "pyarrow":
@@ -69,6 +77,10 @@ def watch_capture(
     timeout: Annotated[float, typer.Option(min=0.01)] = 30,
     settle_seconds: Annotated[float, typer.Option(min=0)] = 5,
     idle_timeout: Annotated[float | None, typer.Option(min=0.1)] = None,
+    policy: Annotated[Policy, typer.Option()] = Policy.FIXED,
+    preserve_metric_attributes: Annotated[
+        bool, typer.Option(help="Score each set of metric attributes separately.")
+    ] = False,
 ) -> None:
     """Follow appended probe outcomes and emit alert and investigation events."""
     try:
@@ -87,6 +99,9 @@ def watch_capture(
                 window=timedelta(seconds=window_seconds),
                 max_queries=queries,
                 timeout=timeout,
+                investigator=Investigator(
+                    policy, preserve_metric_attributes=preserve_metric_attributes
+                ),
             ),
             emit=emit,
             settle=timedelta(seconds=settle_seconds),

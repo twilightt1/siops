@@ -50,6 +50,8 @@ jobs:
           "${wheel_run[@]}" python examples/make_sample_bundle.py "$sample_dir/sample"
           "${wheel_run[@]}" siops agent "$sample_dir/sample" --evidence-dir "$sample_dir/evidence" > "$sample_dir/agent.json"
           jq -e '.candidates[0].service.name == "inventory" and (.calls | length) == 5' "$sample_dir/agent.json"
+          "${wheel_run[@]}" siops agent "$sample_dir/sample" --policy trace-challenger --preserve-metric-attributes --evidence-dir "$sample_dir/trace" > "$sample_dir/trace.json"
+          jq -e '.candidates[0].service.name == "inventory" and (.calls | length) == 5 and .calls[-1].signal == "traces"' "$sample_dir/trace.json"
           touch "$sample_dir/probes.jsonl"
           "${wheel_run[@]}" siops watch "$sample_dir/probes.jsonl" "$sample_dir" "$sample_dir/watch" --idle-timeout 0.1
           jq -e '.entries == []' "$sample_dir/watch/triage.json"

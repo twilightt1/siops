@@ -97,4 +97,6 @@ Use `siops watch ./probes.jsonl ./otlp ./live-run` while a producer appends prob
 
 See the [offline comparison with BARO](benchmarks/re2_ob_offline_rca.md), the [development policy comparison](benchmarks/re2_ob_agent_dev.md), the [held-out robustness report](benchmarks/re2_ob_robustness.md), the [probe-to-RCA pilot](benchmarks/otel_demo_e2e.md), and the [two-service crossover](benchmarks/otel_demo_crossover.md).
 
+The [five-query factorial](benchmarks/otel_rca_factorial.md) evaluates two opt-in choices for `agent`, `triage` and `watch`. `--policy trace-challenger` uses the final query for traces of the runner-up when two services have comparable raw metrics. Its trace score uses the change in error odds across distinct traces. `--preserve-metric-attributes` scores metric series with their attributes retained. The default remains the fixed schedule with metrics grouped by name and unit.
+
 SIOps is available under the [Apache License, Version 2.0](LICENSE).

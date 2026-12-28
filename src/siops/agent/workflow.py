@@ -41,12 +41,14 @@ class InvestigationWorkflow:
         *,
         mode: ReasoningMode,
         policy: Policy = Policy.FIXED,
+        preserve_metric_attributes: bool = False,
         max_tokens: int = 4096,
         output_tokens: int = 128,
     ) -> None:
         self.model = model
         self.mode = mode
         self.policy = policy
+        self.preserve_metric_attributes = preserve_metric_attributes
         self.max_tokens = max_tokens
         self.output_tokens = output_tokens
 
@@ -60,9 +62,9 @@ class InvestigationWorkflow:
         incident: TimeWindow,
     ) -> WorkflowResult:
         def observe(state: _State) -> _State:
-            report = Investigator(self.policy).run(
-                tools, services, reference=reference, incident=incident
-            )
+            report = Investigator(
+                self.policy, preserve_metric_attributes=self.preserve_metric_attributes
+            ).run(tools, services, reference=reference, incident=incident)
             return {"investigation": report}
 
         def reason(state: _State) -> _State:

@@ -1,9 +1,9 @@
 """Deterministic adaptive and fixed investigation policies over audited tools."""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from math import isfinite, log1p
+from math import isfinite, log, log1p
 
 from siops.rca.detectors import RobustDetector
 from siops.rca.rankers import service_key
@@ -14,6 +14,7 @@ from siops.telemetry import (
     Signal,
     TimeWindow,
     TraceQuery,
+    TraceSpan,
 )
 from siops.telemetry.models import TelemetryModel
 
@@ -25,6 +26,7 @@ class Policy(StrEnum):
     ADAPTIVE = "adaptive"
     COVERAGE = "coverage"
     FIXED = "fixed"
+    TRACE_CHALLENGER = "trace-challenger"
 
 
 class StopReason(StrEnum):
@@ -54,6 +56,13 @@ class _Task:
     signal: Signal
 
 
+@dataclass(frozen=True)
+class _ObservationScore:
+    value: float
+    artifact: EvidenceRef
+    raw_metric: float | None = None
+
+
 def _change(
     before: int, during: int, reference: TimeWindow, incident: TimeWindow
 ) -> float:
@@ -64,17 +73,44 @@ def _change(
     return max(0.0, log1p(incident_rate) - log1p(reference_rate))
 
 
+def _trace_error_gain(
+    spans: Sequence[TraceSpan], reference: TimeWindow, incident: TimeWindow
+) -> float:
+    def counts(window: TimeWindow) -> tuple[int, int]:
+        observed = {span.trace_id for span in spans if window.contains(span.start)}
+        errors = {
+            span.trace_id
+            for span in spans
+            if window.contains(span.start)
+            and span.attributes.get("otel.status_code") == "ERROR"
+        }
+        return len(observed), len(errors)
+
+    before, before_error = counts(reference)
+    during, during_error = counts(incident)
+    if min(before, during) < 4 or during_error * before <= before_error * during:
+        return 0.0
+    prior = log((before_error + 1) / (before - before_error + 1))
+    observed = log((during_error + 1) / (during - during_error + 1))
+    return max(0.0, observed - prior)
+
+
 class Investigator:
     """Use measured changes for claims, and public priorities only for scheduling."""
 
     def __init__(
-        self, policy: Policy = Policy.ADAPTIVE, *, record_limit: int = 12_000
+        self,
+        policy: Policy = Policy.ADAPTIVE,
+        *,
+        record_limit: int = 12_000,
+        preserve_metric_attributes: bool = False,
     ) -> None:
         if record_limit < 1:
             raise ValueError("record limit must be positive")
         self.policy = policy
         self.record_limit = record_limit
-        self._detector = RobustDetector()
+        self._detector = RobustDetector(preserve_attributes=preserve_metric_attributes)
+        self._raw_detector = RobustDetector()
 
     def run(
         self,
@@ -96,6 +132,7 @@ class Investigator:
         tasks = [_Task(service, signal) for signal in Signal for service in inventory]
         window = TimeWindow(start=reference.start, end=incident.end)
         scores: dict[ServiceId, dict[Signal, float]] = {}
+        raw_scores: dict[ServiceId, float] = {}
         evidence: dict[ServiceId, list[EvidenceRef]] = {}
         visited: set[ServiceId] = set()
         coverage = min(len(inventory), (4 * tools.remaining_queries + 4) // 5)
@@ -104,7 +141,24 @@ class Investigator:
             if not tools.remaining_queries:
                 reason = StopReason.BUDGET
                 break
-            if self.policy is Policy.COVERAGE and len(visited) < coverage:
+            if (
+                self.policy is Policy.TRACE_CHALLENGER
+                and tools.remaining_queries == 1
+                and len(raw_scores) >= 2
+            ):
+                challenger = sorted(
+                    raw_scores,
+                    key=lambda service: (-raw_scores[service], service_key(service)),
+                )[1]
+                index = next(
+                    (
+                        i
+                        for i, task in enumerate(tasks)
+                        if task == _Task(challenger, Signal.TRACES)
+                    ),
+                    0,
+                )
+            elif self.policy is Policy.COVERAGE and len(visited) < coverage:
                 index = next(
                     i for i, task in enumerate(tasks) if task.service not in visited
                 )
@@ -113,17 +167,17 @@ class Investigator:
             task = tasks.pop(index)
             visited.add(task.service)
             try:
-                score, artifact = self._observe(
-                    tools, task, window, reference, incident
-                )
+                observation = self._observe(tools, task, window, reference, incident)
             except ToolBudgetExhausted:
                 reason = StopReason.BUDGET
                 break
             except ToolExecutionError:
                 continue
-            if score > 0:
-                scores.setdefault(task.service, {})[task.signal] = score
-                evidence.setdefault(task.service, []).append(artifact)
+            if observation.raw_metric is not None:
+                raw_scores[task.service] = observation.raw_metric
+            if observation.value > 0:
+                scores.setdefault(task.service, {})[task.signal] = observation.value
+                evidence.setdefault(task.service, []).append(observation.artifact)
 
         candidates = tuple(
             sorted(
@@ -157,7 +211,7 @@ class Investigator:
     def _select(
         self, tasks: list[_Task], scores: dict[ServiceId, dict[Signal, float]]
     ) -> int:
-        if self.policy is Policy.FIXED or not scores:
+        if self.policy in (Policy.FIXED, Policy.TRACE_CHALLENGER) or not scores:
             return 0
         return max(
             range(len(tasks)),
@@ -171,7 +225,7 @@ class Investigator:
         window: TimeWindow,
         reference: TimeWindow,
         incident: TimeWindow,
-    ) -> tuple[float, EvidenceRef]:
+    ) -> _ObservationScore:
         if task.signal is Signal.METRICS:
             observation = tools.query_metrics(
                 MetricQuery(
@@ -179,7 +233,7 @@ class Investigator:
                 )
             )
             if observation.result.truncated:
-                return 0.0, observation.evidence
+                return _ObservationScore(0.0, observation.evidence)
             before = [
                 point
                 for point in observation.result.records
@@ -191,7 +245,18 @@ class Investigator:
                 if incident.contains(point.timestamp)
             ]
             anomaly = self._detector.score(before, during)
-            return (anomaly.score if anomaly is not None else 0.0), observation.evidence
+            raw = None
+            if self.policy is Policy.TRACE_CHALLENGER:
+                raw = (
+                    self._raw_detector.score(before, during)
+                    if self._detector.preserve_attributes
+                    else anomaly
+                )
+            return _ObservationScore(
+                anomaly.score if anomaly is not None else 0.0,
+                observation.evidence,
+                raw.score if raw is not None else None,
+            )
         if task.signal is Signal.LOGS:
             logs = tools.search_logs(
                 LogQuery(
@@ -202,8 +267,8 @@ class Investigator:
                 )
             )
             if logs.result.truncated:
-                return 0.0, logs.evidence
-            return _change(
+                return _ObservationScore(0.0, logs.evidence)
+            value = _change(
                 sum(
                     reference.contains(record.timestamp)
                     for record in logs.result.records
@@ -214,15 +279,20 @@ class Investigator:
                 ),
                 reference,
                 incident,
-            ), logs.evidence
+            )
+            return _ObservationScore(value, logs.evidence)
         traces = tools.get_traces(
             TraceQuery(window=window, service=task.service, limit=self.record_limit)
         )
         if traces.result.truncated:
-            return 0.0, traces.evidence
-        return _change(
+            return _ObservationScore(0.0, traces.evidence)
+        if self.policy is Policy.TRACE_CHALLENGER:
+            value = _trace_error_gain(traces.result.records, reference, incident)
+            return _ObservationScore(value, traces.evidence)
+        value = _change(
             sum(reference.contains(record.start) for record in traces.result.records),
             sum(incident.contains(record.start) for record in traces.result.records),
             reference,
             incident,
-        ), traces.evidence
+        )
+        return _ObservationScore(value, traces.evidence)

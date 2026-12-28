@@ -36,6 +36,9 @@ def investigate_agent(
         str | None, typer.Option(help="Installed local Ollama model.")
     ] = None,
     model_tokens: Annotated[int, typer.Option(min=512)] = 4096,
+    preserve_metric_attributes: Annotated[
+        bool, typer.Option(help="Score each set of metric attributes separately.")
+    ] = False,
 ) -> None:
     """Choose and audit telemetry queries, with optional local model reasoning."""
     try:
@@ -78,9 +81,9 @@ def investigate_agent(
         as_of=incident.end,
     )
     if reasoner is ReasonerChoice.DETERMINISTIC:
-        report = Investigator(policy).run(
-            tools, inventory.records, reference=reference, incident=incident
-        )
+        report = Investigator(
+            policy, preserve_metric_attributes=preserve_metric_attributes
+        ).run(tools, inventory.records, reference=reference, incident=incident)
         typer.echo(report.model_dump_json(indent=2))
         return
     if not model:
@@ -103,6 +106,7 @@ def investigate_agent(
         local,
         mode=ReasoningMode(reasoner.value),
         policy=policy,
+        preserve_metric_attributes=preserve_metric_attributes,
         max_tokens=model_tokens,
     ).run(tools, store, inventory.records, reference=reference, incident=incident)
     typer.echo(result.model_dump_json(indent=2))

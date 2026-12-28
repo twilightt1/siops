@@ -63,6 +63,7 @@ class TriageSession:
         window: timedelta = timedelta(seconds=30),
         max_queries: int = 5,
         timeout: float = 30,
+        investigator: Investigator | None = None,
     ) -> None:
         if (
             window <= timedelta(0)
@@ -83,6 +84,9 @@ class TriageSession:
         )
         self._window = window
         self._telemetry = telemetry
+        self._investigator = (
+            investigator if investigator is not None else Investigator(Policy.FIXED)
+        )
         self._bounds: dict[ServiceId, tuple[datetime, datetime]] = {}
         self._entries: list[TriageEntry] = []
         self._waiting: set[int] = set()
@@ -153,7 +157,7 @@ class TriageSession:
                 timeout_seconds=self._options.timeout_seconds,
                 as_of=entry.window.end,
             )
-            result = Investigator(Policy.FIXED).run(
+            result = self._investigator.run(
                 tools,
                 services,
                 reference=TimeWindow(start=entry.window.start, end=pivot),
@@ -186,6 +190,7 @@ def triage_probes(
     window: timedelta = timedelta(seconds=30),
     max_queries: int = 5,
     timeout: float = 30,
+    investigator: Investigator | None = None,
 ) -> TriageRun:
     """Replay recorded probe completions once Collector files have flushed."""
     if destination.exists() or destination.is_symlink():
@@ -198,6 +203,7 @@ def triage_probes(
         window=window,
         max_queries=max_queries,
         timeout=timeout,
+        investigator=investigator,
     )
     for outcome in outcomes:
         session.observe(outcome)

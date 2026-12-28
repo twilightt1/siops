@@ -1,5 +1,6 @@
 """Comparable statistical and model-based anomaly detectors."""
 
+import json
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -10,7 +11,7 @@ from typing import Protocol
 
 from siops.telemetry import MetricPoint
 
-Series = tuple[str, str | None]
+Series = tuple[str, str | None, str]
 
 
 @dataclass(frozen=True)
@@ -39,10 +40,17 @@ class Detector(Protocol):
     ) -> Anomaly | None: ...
 
 
-def _series(points: Sequence[MetricPoint]) -> dict[Series, dict[datetime, float]]:
+def _series(
+    points: Sequence[MetricPoint], *, preserve_attributes: bool = False
+) -> dict[Series, dict[datetime, float]]:
     values: dict[Series, dict[datetime, float]] = defaultdict(dict)
     for point in points:
-        values[point.name, point.unit][point.timestamp] = point.value
+        attributes = (
+            json.dumps(point.attributes, sort_keys=True, separators=(",", ":"))
+            if preserve_attributes
+            else ""
+        )
+        values[point.name, point.unit, attributes][point.timestamp] = point.value
     return dict(values)
 
 
@@ -77,8 +85,10 @@ def _metric_shifts(
     incident: dict[Series, dict[datetime, float]],
 ) -> tuple[MetricShift, ...]:
     shifts = []
-    for name, unit in reference.keys() & incident.keys():
-        a, b = reference[name, unit], incident[name, unit]
+    shared = reference.keys() & incident.keys()
+    for key in sorted(shared, key=lambda item: (item[0], item[1] or "", item[2])):
+        name, unit, _ = key
+        a, b = reference[key], incident[key]
         if min(len(a), len(b)) >= 3:
             before, during, strength, scale = _shift(list(a.values()), list(b.values()))
             shifts.append(
@@ -101,10 +111,16 @@ def _metric_shifts(
 class RobustDetector:
     name = "robust"
 
+    def __init__(self, *, preserve_attributes: bool = False) -> None:
+        self.preserve_attributes = preserve_attributes
+
     def score(
         self, reference: Sequence[MetricPoint], incident: Sequence[MetricPoint]
     ) -> Anomaly | None:
-        shifts = _metric_shifts(_series(reference), _series(incident))
+        shifts = _metric_shifts(
+            _series(reference, preserve_attributes=self.preserve_attributes),
+            _series(incident, preserve_attributes=self.preserve_attributes),
+        )
         return Anomaly(shifts[0].score, shifts) if shifts else None
 
 
@@ -133,7 +149,7 @@ class IsolationForestDetector:
         if not shifts:
             return None
         keys = sorted(
-            ((row.name, row.unit) for row in shifts),
+            ((row.name, row.unit, "") for row in shifts),
             key=lambda key: (key[0], key[1] or ""),
         )
         train, test = _vectors(before, keys), _vectors(during, keys)
