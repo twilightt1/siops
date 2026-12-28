@@ -28,7 +28,6 @@ jobs:
     timeout-minutes: 15
     env:
       REPLAY_RELEASE: https://github.com/twilightt1/siops/releases/download/v0.1.0a8
-      REPLAY_DIR: ${{ runner.temp }}/siops-otel-replay
       OMP_NUM_THREADS: '1'
       OPENBLAS_NUM_THREADS: '1'
     steps:
@@ -41,10 +40,11 @@ jobs:
           python-version: '3.12'
       - name: Install locked dependencies
         run: uv sync --locked --extra lab --no-dev
+      - name: Create replay directory
+        run: printf 'REPLAY_DIR=%s\n' "$(mktemp -d "$RUNNER_TEMP/siops-otel-replay.XXXXXX")" >> "$GITHUB_ENV"
       - name: Predict from public probe recordings
         shell: bash
         run: |
-          mkdir "$REPLAY_DIR"
           curl --fail --silent --show-error --location --retry 3 --max-time 60 \
             "$REPLAY_RELEASE/otel-probe-replay-inputs.tar.gz" \
             -o "$REPLAY_DIR/otel-probe-replay-inputs.tar.gz"
