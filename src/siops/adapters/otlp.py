@@ -2,10 +2,14 @@
 
 import json
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from itertools import islice
 from math import isfinite
+from os import fstat
 from pathlib import Path
+from re import compile, escape
+from stat import S_ISREG
 from typing import Any, TypeVar
 
 from pydantic import JsonValue
@@ -30,7 +34,56 @@ _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _SOURCE = "otel-collector-file"
 _MAX_FILE_BYTES = 64 * 1024 * 1024
 _MAX_LINE_BYTES = 8 * 1024 * 1024
+_MAX_SEGMENTS = 8
+_SNAPSHOT_ATTEMPTS = 3
 _Row = TypeVar("_Row", MetricPoint, LogRecord, TraceSpan)
+
+
+class _SnapshotChanged(Exception):
+    """Collector rotation changed a file selected for the snapshot."""
+
+
+@dataclass(frozen=True)
+class _Segment:
+    path: Path
+    identity: tuple[int, int]
+    size: int
+
+
+def _segment(path: Path) -> _Segment | None:
+    try:
+        metadata = path.lstat()
+    except FileNotFoundError:
+        return None
+    if not S_ISREG(metadata.st_mode):
+        raise ValueError(f"expected a regular OTLP export: {path.name}")
+    return _Segment(path, (metadata.st_dev, metadata.st_ino), metadata.st_size)
+
+
+def _snapshot(path: Path) -> list[_Segment]:
+    timestamp = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}\.[0-9]{3}"
+    backup_name = compile(rf"{escape(path.stem)}-{timestamp}(?:-size)?\.jsonl")
+    before = _segment(path)
+    backups = []
+    for backup in sorted(path.parent.glob(f"{path.stem}-*.jsonl")):
+        if backup_name.fullmatch(backup.name) is None:
+            continue
+        segment = _segment(backup)
+        if segment is None:
+            raise _SnapshotChanged()
+        backups.append(segment)
+        if len(backups) > _MAX_SEGMENTS:
+            raise ValueError(f"{path.name} exceeds the {_MAX_SEGMENTS}-segment limit")
+    current = _segment(path)
+    if (before.identity if before else None) != (current.identity if current else None):
+        raise _SnapshotChanged()
+    if current is not None:
+        backups.append(current)
+    if len(backups) > _MAX_SEGMENTS:
+        raise ValueError(f"{path.name} exceeds the {_MAX_SEGMENTS}-segment limit")
+    if len({segment.identity for segment in backups}) != len(backups):
+        raise _SnapshotChanged()
+    return backups
 
 
 def _time(nanos: str | int) -> datetime:
@@ -85,21 +138,28 @@ def _identity(resource: dict[str, Any]) -> ServiceId | None:
 
 
 def _records(
-    path: Path, resources: str, scopes: str, records: str
+    segment: _Segment, resources: str, scopes: str, records: str
 ) -> Iterator[tuple[ServiceId, dict[str, Any]]]:
-    if path.is_symlink() or not path.is_file():
-        raise ValueError(f"expected a regular OTLP export: {path.name}")
-    with path.open("rb") as handle:
-        # Freeze the published prefix if the Collector appends during this read.
-        remaining = handle.seek(0, 2)
-        handle.seek(0)
-        if remaining > _MAX_FILE_BYTES:
-            raise ValueError(f"{path.name} exceeds the 64 MiB snapshot limit")
+    path = segment.path
+    if segment.size > _MAX_FILE_BYTES:
+        raise ValueError(f"{path.name} exceeds the 64 MiB snapshot limit")
+    try:
+        stream = path.open("rb")
+    except FileNotFoundError as error:
+        raise _SnapshotChanged() from error
+    with stream as handle:
+        metadata = fstat(handle.fileno())
+        if (
+            metadata.st_dev,
+            metadata.st_ino,
+        ) != segment.identity or metadata.st_size < segment.size:
+            raise _SnapshotChanged()
+        remaining = segment.size
         line_number = 0
         while remaining:
             line = handle.readline(min(remaining, _MAX_LINE_BYTES + 1))
             if not line:
-                raise ValueError(f"{path.name} was truncated during capture")
+                raise _SnapshotChanged()
             line_number += 1
             remaining -= len(line)
             if len(line) > _MAX_LINE_BYTES:
@@ -122,8 +182,10 @@ def _records(
                 ) from error
 
 
-def _metrics(path: Path, window: TimeWindow) -> Iterator[MetricPoint]:
-    for service, metric in _records(path, "resourceMetrics", "scopeMetrics", "metrics"):
+def _metrics(segment: _Segment, window: TimeWindow) -> Iterator[MetricPoint]:
+    for service, metric in _records(
+        segment, "resourceMetrics", "scopeMetrics", "metrics"
+    ):
         for kind in ("gauge", "sum", "histogram", "exponentialHistogram"):
             for point in metric.get(kind, {}).get("dataPoints", []):
                 timestamp = _time(point["timeUnixNano"])
@@ -150,8 +212,8 @@ def _metrics(path: Path, window: TimeWindow) -> Iterator[MetricPoint]:
                     )
 
 
-def _logs(path: Path, window: TimeWindow) -> Iterator[LogRecord]:
-    for service, log in _records(path, "resourceLogs", "scopeLogs", "logRecords"):
+def _logs(segment: _Segment, window: TimeWindow) -> Iterator[LogRecord]:
+    for service, log in _records(segment, "resourceLogs", "scopeLogs", "logRecords"):
         nanos = int(log.get("timeUnixNano") or 0) or int(
             log.get("observedTimeUnixNano") or 0
         )
@@ -172,9 +234,9 @@ def _logs(path: Path, window: TimeWindow) -> Iterator[LogRecord]:
 
 
 def _traces(
-    path: Path, window: TimeWindow, *, completed_within_window: bool = False
+    segment: _Segment, window: TimeWindow, *, completed_within_window: bool = False
 ) -> Iterator[TraceSpan]:
-    for service, span in _records(path, "resourceSpans", "scopeSpans", "spans"):
+    for service, span in _records(segment, "resourceSpans", "scopeSpans", "spans"):
         start = _time(span["startTimeUnixNano"])
         if not window.contains(start):
             continue
@@ -321,11 +383,22 @@ class OTLPFileReader:
 def _load(
     path: Path,
     window: TimeWindow,
-    records: Callable[[Path, TimeWindow], Iterator[_Row]],
+    records: Callable[[_Segment, TimeWindow], Iterator[_Row]],
 ) -> tuple[_Row, ...] | None:
-    if not path.exists() and not path.is_symlink():
-        return None
-    try:
-        return tuple(records(path, window))
-    except (KeyError, TypeError, OverflowError, AttributeError) as error:
-        raise ValueError(f"invalid telemetry record in {path.name}") from error
+    for _ in range(_SNAPSHOT_ATTEMPTS):
+        try:
+            segments = _snapshot(path)
+            if not segments:
+                return None
+            rows: list[_Row] = []
+            for segment in segments:
+                try:
+                    rows.extend(records(segment, window))
+                except (KeyError, TypeError, OverflowError, AttributeError) as error:
+                    raise ValueError(
+                        f"invalid telemetry record in {segment.path.name}"
+                    ) from error
+            return tuple(rows)
+        except _SnapshotChanged:
+            continue
+    raise ValueError(f"{path.name} changed during capture; retry the snapshot")

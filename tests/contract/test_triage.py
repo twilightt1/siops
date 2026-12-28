@@ -109,6 +109,9 @@ def test_triage_cli_captures_label_free_window_and_replays(
             }
         ],
     )
+    if not bundle_input:
+        original_metrics = source / "metrics.jsonl"
+        original_metrics.rename(source / "metrics-2026-01-01T00-00-05.000-size.jsonl")
     _write_signal(
         source,
         "traces",

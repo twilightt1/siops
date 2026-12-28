@@ -120,6 +120,8 @@ Each line in the probe log carries a timezone-aware `observed_at`, a `service` i
 
 Use `siops watch ./probes.jsonl ./otlp ./live-run` while a producer appends probe outcomes. It emits JSON Lines for alert opening, recovery and completed investigation. It updates `triage.json` as events occur, so `siops report` can read the result while the watcher is running. Investigation starts when the probe stream covers the post-alert window and the five-second Collector settling period has passed.
 
+For long-running OTLP file exports, enable size rotation on each [Collector file exporter](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/v0.166.0/exporter/fileexporter/README.md#file-rotation). Use uncompressed JSON Lines with the active filenames `metrics.jsonl`, `logs.jsonl` and `traces.jsonl`. For example, set `rotation: {max_megabytes: 16, max_backups: 3}`. SIOps reads the retained timestamped segments and the active file before filtering by event time. Each signal supports up to eight files, each up to 64 MiB and each batch up to 8 MiB. Size retention to cover the full incident window and Collector settling period.
+
 ## Trace policies
 
 `--policy trace-challenger` uses the final query for traces of the runner-up when two services have comparable raw metrics. Its trace score uses the change in error odds across distinct traces. `--preserve-metric-attributes` scores metric series with their attributes retained. The default remains the fixed schedule with metrics grouped by name and unit.
