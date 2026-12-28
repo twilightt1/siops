@@ -44,8 +44,9 @@ jobs:
           PYTHON_VERSION: ${{ matrix.python-version }}
         run: |
           uv build --python "$PYTHON_VERSION"
-          uv run --no-project --isolated --python "$PYTHON_VERSION" --with ./dist/*.whl siops --version
+          wheel_run=(uv run --no-project --isolated --python "$PYTHON_VERSION" --with ./dist/*.whl --with "siops[lab]")
+          "${wheel_run[@]}" siops --version
           sample_dir=$(mktemp -d)
-          uv run --no-project --isolated --python "$PYTHON_VERSION" +            --with ./dist/*.whl --with "siops[lab]" +            python examples/make_sample_bundle.py "$sample_dir/sample"
-          uv run --no-project --isolated --python "$PYTHON_VERSION" +            --with ./dist/*.whl --with "siops[lab]" +            siops agent "$sample_dir/sample" --evidence-dir "$sample_dir/evidence" +            > "$sample_dir/agent.json"
+          "${wheel_run[@]}" python examples/make_sample_bundle.py "$sample_dir/sample"
+          "${wheel_run[@]}" siops agent "$sample_dir/sample" --evidence-dir "$sample_dir/evidence" > "$sample_dir/agent.json"
           jq -e '.candidates[0].service.name == "inventory" and (.calls | length) == 5' "$sample_dir/agent.json"
