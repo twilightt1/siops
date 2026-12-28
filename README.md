@@ -2,7 +2,16 @@
 
 SIOps is a Python toolkit for root cause analysis of microservice incidents. It captures and replays metrics, logs and traces, ranks possible causes, and saves the evidence behind bounded investigations. It supports Python 3.11 and 3.12.
 
-The [research report](docs/research-report.md) links the experiment protocols, benchmark results and limits.
+The [research report](https://github.com/twilightt1/siops/blob/v0.1.0a8/docs/research-report.md) links the experiment protocols, benchmark results and limits.
+
+## Install the alpha
+
+From a Python 3.11 or 3.12 virtual environment, install the release wheel with the telemetry tools.
+
+```sh
+python -m pip install 'siops[lab] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a9/siops-0.1.0a9-py3-none-any.whl'
+siops --version
+```
 
 ## Quick start
 
@@ -31,7 +40,7 @@ uv audit --locked --python-version 3.12
 uv build --python 3.12
 ```
 
-GitHub Actions runs these checks on Python 3.11 and 3.12. The source distribution includes the package and its smoke tests. Benchmark inputs and experiment recordings stay in the research workspace.
+GitHub Actions runs these checks on Python 3.11 and 3.12. The source distribution includes the SDK and CLI source, tests, synthetic examples, developer guide and lockfile.
 
 See the [developer guide](docs/developer-guide.md) to implement a telemetry reader, detector or ranker.
 
@@ -71,7 +80,7 @@ Run the deterministic investigation workflow with a query cap and an evidence di
 uv run --extra lab siops agent ./incident-0042 --queries 5 --evidence-dir ./run/evidence
 ```
 
-The default fixed policy uses a preset query order. `--policy adaptive` selects each subsequent query from the evidence received so far. Both use the same evidence scoring. `--mask-seed` applies the 30% replay mask. The report links the observed candidates to saved query responses by artifact ID and records abstention, tool calls and the stop reason. See the [RE2-OB development comparison](benchmarks/re2_ob_agent_dev.md).
+The default fixed policy uses a preset query order. `--policy adaptive` selects each subsequent query from the evidence received so far. Both use the same evidence scoring. `--mask-seed` applies the 30% replay mask. The report links the observed candidates to saved query responses by artifact ID and records abstention, tool calls and the stop reason.
 
 `--policy coverage` reserves at least four of every five queries for distinct services when enough candidates exist. For local model reasoning, install the `agent` extra and run Ollama on `127.0.0.1` with a model already installed.
 
@@ -84,7 +93,7 @@ The LangGraph workflow sends compact comparisons to the local model and checks e
 
 ## Capture OpenTelemetry
 
-`siops capture` reads Collector OTLP JSON Lines exports over an explicit UTC observation window and writes a replayable Incident Bundle. See the [local OpenTelemetry Demo walkthrough](examples/otel-demo/README.md) for a cart failure, its alert, and the separate evaluator record.
+`siops capture` reads Collector OTLP JSON Lines exports over an explicit UTC observation window and writes a replayable Incident Bundle. See the [local OpenTelemetry Demo walkthrough](https://github.com/twilightt1/siops/blob/v0.1.0a8/examples/otel-demo/README.md) for a cart failure, its alert, and the separate evaluator record.
 
 For probe-driven investigations, feed timestamped HTTP outcomes and local Collector exports to `siops triage`. Open the resulting alert summary, ranked candidates, query ledger and trace dependencies with `siops report`.
 
@@ -111,12 +120,10 @@ Each line in the probe log carries a timezone-aware `observed_at`, a `service` i
 
 Use `siops watch ./probes.jsonl ./otlp ./live-run` while a producer appends probe outcomes. It emits JSON Lines for alert opening, recovery and completed investigation. It updates `triage.json` as events occur, so `siops report` can read the result while the watcher is running. Investigation starts when the probe stream covers the post-alert window and the five-second Collector settling period has passed.
 
-## Benchmarks
+## Trace policies
 
-See the [offline comparison with BARO](benchmarks/re2_ob_offline_rca.md), the [development policy comparison](benchmarks/re2_ob_agent_dev.md), the [held-out robustness report](benchmarks/re2_ob_robustness.md), the [probe-to-RCA pilot](benchmarks/otel_demo_e2e.md), and the [two-service crossover](benchmarks/otel_demo_crossover.md).
+`--policy trace-challenger` uses the final query for traces of the runner-up when two services have comparable raw metrics. Its trace score uses the change in error odds across distinct traces. `--preserve-metric-attributes` scores metric series with their attributes retained. The default remains the fixed schedule with metrics grouped by name and unit.
 
-The [five-query factorial](benchmarks/otel_rca_factorial.md) evaluates two opt-in choices for `agent`, `triage` and `watch`. `--policy trace-challenger` uses the final query for traces of the runner-up when two services have comparable raw metrics. Its trace score uses the change in error odds across distinct traces. `--preserve-metric-attributes` scores metric series with their attributes retained. The default remains the fixed schedule with metrics grouped by name and unit.
-
-`--policy trace-fallback` can redirect the final query to traces for the single service whose metrics returned unavailable. It otherwise follows the challenger policy. See the [paired availability benchmark](benchmarks/otel_trace_fallback.md).
+`--policy trace-fallback` can redirect the final query to traces for the single service whose metrics returned unavailable. It otherwise follows the challenger policy. These options are available in `agent`, `triage` and `watch`.
 
 SIOps is available under the [Apache License, Version 2.0](LICENSE).

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "SIOps"
-version = "0.1.0a8"
+version = "0.1.0a9"
 description = "Python toolkit for root cause analysis of microservice incidents."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -31,16 +31,16 @@ packages = ["src/siops"]
 
 [tool.hatch.build.targets.sdist]
 only-include = [
-    "src",
+    "src/siops",
     "tests",
-    "examples",
-    "benchmarks",
+    "examples/custom_ranker.py",
+    "examples/make_sample_bundle.py",
     "docs/developer-guide.md",
-    "docs/research-report.md",
     "CHANGELOG.md",
     "LICENSE",
     "README.md",
     "pyproject.toml",
+    "uv.lock",
 ]
 
 [tool.ruff]

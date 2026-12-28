@@ -44,6 +44,34 @@ jobs:
           PYTHON_VERSION: ${{ matrix.python-version }}
         run: |
           uv build --python "$PYTHON_VERSION"
+          python - <<'PY'
+          from pathlib import Path
+          from tarfile import open as open_tar
+          from zipfile import ZipFile
+
+          root = Path("dist")
+          (source,) = root.glob("*.tar.gz")
+          (wheel,) = root.glob("*.whl")
+          with open_tar(source) as archive:
+              files = {
+                  "/".join(Path(entry.name).parts[1:])
+                  for entry in archive.getmembers() if entry.isfile()
+              }
+          allowed_files = {
+              "CHANGELOG.md", "LICENSE", "PKG-INFO", "README.md", "pyproject.toml", "uv.lock",
+              "docs/developer-guide.md", "examples/custom_ranker.py", "examples/make_sample_bundle.py",
+          }
+          unexpected = {name for name in files - allowed_files
+                        if not name.startswith(("src/siops/", "tests/"))}
+          assert not unexpected, sorted(unexpected)
+          assert allowed_files - {"PKG-INFO"} <= files
+          assert {"src/siops/cli/export.py", "src/siops/cli/verify.py"} <= files
+          with ZipFile(wheel) as archive:
+              files = set(archive.namelist())
+          assert {"siops/cli/export.py", "siops/cli/verify.py", "siops/py.typed"} <= files
+          assert all(name.startswith("siops/") or Path(name).parts[0].endswith(".dist-info")
+                     for name in files)
+          PY
           wheel_run=(uv run --no-project --isolated --python "$PYTHON_VERSION" --with ./dist/*.whl --with "siops[lab]")
           "${wheel_run[@]}" siops --version
           sample_dir=$(mktemp -d)

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0a9
+
+- Added `siops verify` to check saved query artifacts and candidate citations from the terminal.
+- Added `siops export` to package an offline HTML report, referenced evidence and alert bundles in a ZIP with checksums.
+- Included the dependency lockfile and synthetic SDK examples in the source distribution.
+
 ## 0.1.0a8
 
 - Published the six-service benchmark's recorded HTTP probes and normalized telemetry timelines. The offline workflow derives alerts from probes and regenerates both the detection and RCA scorecards.
