@@ -21,6 +21,25 @@ The [Cart and Product Catalog crossover](otel_demo_crossover.md) detected all su
 
 Both rescues were Catalog incidents. Cart stayed at 4/4 in every arm. In the harmed Catalog case, preserving attributes raised the healthy Cart score from 0.916 to 3.045, tying the true culprit and causing abstention. In the trace arm the healthy Cart query did not break that tie. The development results are descriptive, because the saved crossover informed the experimental question.
 
+With masked development telemetry, raw fixed reached 21/40 Top-1 and 0.5875 MRR. The raw metric trace arm reached 24/40 and 0.6250 MRR, with three rescues and zero harms. Preserving attributes led to 19/40 with the fixed schedule and 22/40 with the trace schedule.
+
+## Fresh confirmation
+
+Two new stacks supplied eight sustained injections. All eight opened an alert under the locked two-failure threshold. Top-1 counts below use all confirmed injections, including any abstentions.
+
+| Metric series | Fifth query | Full Top-1 | Full MRR | Full rescued / harmed | Masked Top-1 | Masked MRR | Masked rescued / harmed |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Name and unit | Default | 5/8 | 0.8125 | 0 / 0 | 18/40 | 0.5500 | 0 / 0 |
+| With attributes | Default | 5/8 | 0.8125 | 0 / 0 | 18/40 | 0.5500 | 0 / 0 |
+| Name and unit | Runner-up traces | 8/8 | 1.0000 | 3 / 0 | 23/40 | 0.6125 | 5 / 0 |
+| With attributes | Runner-up traces | 7/8 | 0.9375 | 2 / 0 | 22/40 | 0.6000 | 4 / 0 |
+
+The raw trace arm rescued two Catalog cases and one Cart case on full telemetry. It rescued three Catalog and two Cart incident-mask pairs. A treatment watcher for one Catalog run selected Catalog traces on call five, ranked it first, and produced the same evidence IDs and ranks when replayed.
+
+The Catalog miss in the combined, unmasked arm illustrates a ranker problem. Preserving attributes raised healthy Cart's `dotnet.gc.last_collection.heap.size` shift to 32.070, above Catalog's score of 8.440 even after trace evidence. The collapsed Cart score was 2.037. Within-series scoring fixes one collision, but taking a maximum across every dimension can still overreact to background runtime metrics.
+
+For the raw trace arm under masks, 14 of the 17 remaining misses had unavailable culprit metrics and never obtained a trace query for the culprit. In the other three, culprit metrics were available and the requested culprit traces were unavailable. The next acquisition comparison can use the same budget to contrast a trace follow-up on the raw runner-up with spending that slot on a service whose metrics were unavailable.
+
 ## Reproduce
 
 ```sh
@@ -33,3 +52,5 @@ uv run --locked --extra lab python benchmarks/otel_rca_factorial.py score \
 ```
 
 For the masked comparison, pass one `--mask-seed` per prediction run and combine the resulting ledgers by repeating `--predictions` at scoring.
+
+Both cohorts use one application and the same two fault types. The four-service telemetry inventory lets the initial four queries ask every service for metrics. In a larger inventory, reserving a query for traces can leave an extra service unqueried. The crossover does not estimate that trade-off.

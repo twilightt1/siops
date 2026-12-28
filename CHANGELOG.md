@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0a4
+
+- Added the opt-in `trace-challenger` investigation policy and a separate metric attribute grouping option to `agent`, `triage` and `watch`.
+- Added a five-query OpenTelemetry factorial with a fresh confirmation cohort, seeded missing-telemetry replay, and audited live-to-replay evidence comparison.
+
+On the fresh two-service fixture, the trace policy with the original metric grouping improved Top-1 from 5/8 to 8/8 on full telemetry and from 18/40 to 23/40 under the paired masks. The fixed policy remains the default.
+
 ## 0.1.0a3
 
 - Added `siops watch` to follow local probe streams and publish detection, recovery, and RCA events while the Collector is still running.
