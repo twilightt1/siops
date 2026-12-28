@@ -81,6 +81,8 @@ jobs:
           jq -e '.ranker == "downstream-example" and .candidates[0].service.name == "inventory"' "$sample_dir/ranker.json"
           "${wheel_run[@]}" siops agent "$sample_dir/sample" --evidence-dir "$sample_dir/evidence" > "$sample_dir/agent.json"
           jq -e '.candidates[0].service.name == "inventory" and (.calls | length) == 5' "$sample_dir/agent.json"
+          "${wheel_run[@]}" siops agent "$sample_dir/sample" --incident-at 2026-01-01T00:00:54Z --window-seconds 45 --evidence-dir "$sample_dir/anchored" > "$sample_dir/anchored.json"
+          jq -e '.reference.end == "2026-01-01T00:00:54Z" and .incident.start == .reference.end and .calls[-1].window.end == .incident.end' "$sample_dir/anchored.json"
           "${wheel_run[@]}" siops agent "$sample_dir/sample" --policy trace-challenger --preserve-metric-attributes --evidence-dir "$sample_dir/trace" > "$sample_dir/trace.json"
           jq -e '.candidates[0].service.name == "inventory" and (.calls | length) == 5 and .calls[-1].signal == "traces"' "$sample_dir/trace.json"
           touch "$sample_dir/probes.jsonl"

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a10
+
+- Read uncompressed Collector JSONL across retained timestamped files and the active file when capturing an incident, running triage or following probes.
+- Added `siops agent --incident-at` for an explicit alert time inside the bundle. New investigation reports record the actual reference and incident windows.
+
 ## 0.1.0a9
 
 - Added `siops verify` to check saved query artifacts and candidate citations from the terminal.
