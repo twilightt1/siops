@@ -37,7 +37,18 @@ Hybrid matched fixed Top-1 in both conditions and provided citation-checked resp
 
 ## Reproduce
 
+Prepare the inputs once from the [pinned RCAEval Parquet snapshot](https://huggingface.co/datasets/phamquiluan/RCAEval/tree/8b6c06a7a15bcecdbf70b611a13b789c5925dc17). The preparation script recreates opaque case IDs and validates their split against the manifest. Keep the source tree and evaluator index outside the predictor's input directory.
+
 ```sh
+siops_data="$HOME/.cache/siops/re2-ob"
+uvx --from huggingface-hub hf download phamquiluan/RCAEval --repo-type dataset \
+  --revision 8b6c06a7a15bcecdbf70b611a13b789c5925dc17 \
+  --include 're2ob_*/*' --local-dir "$siops_data/source"
+uv run --extra lab python benchmarks/prepare_re2_ob.py \
+  --source "$siops_data/source" --output "$siops_data/prepared"
+export RE2_OB_BUNDLES="$siops_data/prepared/bundles"
+export RE2_OB_LABELS="$siops_data/prepared/evaluator/labels.json"
+
 uv run --extra lab python benchmarks/re2_ob_robustness.py predict \
   --manifest benchmarks/re2_ob_robustness_manifest.json \
   --bundles "$RE2_OB_BUNDLES" --output ./robustness --jobs 4

@@ -18,7 +18,7 @@ Graph propagation raised Isolation Forest Top-1 from 7 to 13 correct cases. Robu
 
 ## Reproduce
 
-Use normalized public bundles and the separate RE2-OB evaluator index. Run the scoring command in an environment that can import the pinned RCAEval checkout, with the saved BARO result directory containing its per-case JSON files.
+Use the normalized bundles and separate evaluator index from [RE2-OB input preparation](re2_ob_robustness.md#reproduce). Run the scoring command in an environment that can import the pinned RCAEval checkout, with the saved BARO result directory containing its per-case JSON files. Follow the [upstream setup](https://github.com/phamquiluan/RCAEval/blob/3c3e25f3f50a511beb777117b63ead4acb8fdf5a/docs/SETUP.md) and run BARO on the RE2-OB metrics archive with `python main.py --method baro --dataset re2-ob --length 20` from that checkout.
 
 ```sh
 uv sync --locked --extra lab --python 3.12
