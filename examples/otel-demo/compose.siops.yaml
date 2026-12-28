@@ -1,9 +1,15 @@
+networks:
+  default:
+    name: "${COMPOSE_PROJECT_NAME}_net"
+
 services:
   frontend:
     container_name: !reset null
     restart: "no"
     ports: !override
       - "127.0.0.1:${SIOPS_DEMO_PORT:-18080}:${FRONTEND_PORT}"
+    environment:
+      OTEL_METRIC_EXPORT_INTERVAL: "5000"
     depends_on: !override
       cart:
         condition: service_started
@@ -15,6 +21,8 @@ services:
     container_name: !reset null
     restart: "no"
     ports: !reset []
+    environment:
+      OTEL_METRIC_EXPORT_INTERVAL: "5000"
   valkey-cart:
     container_name: !reset null
     restart: "no"

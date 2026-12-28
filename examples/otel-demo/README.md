@@ -1,6 +1,6 @@
 # Capture a cart incident from the local OpenTelemetry Demo
 
-This example runs the frontend, cart, Valkey, flag service and Collector from OpenTelemetry Demo 3.2.0. The Collector retains metrics, logs and traces as OTLP JSON Lines. Compose publishes only the storefront, on loopback. The demo uses a fresh local flag configuration and does not require a model or an API key. Docker Compose 2.24.4 or later is required for the overlay directives.
+This example runs the frontend, cart, Valkey, flag service and Collector from OpenTelemetry Demo 3.2.0. The Collector retains metrics, logs and traces as OTLP JSON Lines. The storefront and cart export metrics every five seconds to give the ranker several samples on each side of the alert. Compose publishes only the storefront, on loopback. The demo uses a fresh local flag configuration and does not require a model or an API key. Docker Compose 2.24.4 or later is required for the overlay directives.
 
 From the SIOps checkout, run the following in one shell.
 
@@ -15,7 +15,7 @@ cp "$siops_run/upstream/src/flagd/demo.flagd.json" "$siops_run/flags/"
 export DEMO_VERSION=3.2.0
 export SIOPS_OTLP_DIR="$siops_run/otlp" SIOPS_FLAG_DIR="$siops_run/flags"
 export SIOPS_COLLECTOR_CONFIG="$siops_repo/examples/otel-demo/collector.yaml"
-export SIOPS_UID="$(id -u)" SIOPS_GID="$(id -g)"
+export SIOPS_UID="$(id -u)" SIOPS_GID="$(id -g)" SIOPS_DEMO_PORT=0
 
 siops_compose() {
   docker compose -p siops-otel-demo --env-file "$siops_run/upstream/.env" \
@@ -24,8 +24,9 @@ siops_compose() {
 }
 
 siops_compose up -d --no-build --wait frontend
+siops_frontend=$(siops_compose port frontend 8080)
 uv run --no-sync python examples/otel-demo/run_cart_incident.py \
-  --flags "$SIOPS_FLAG_DIR" --output "$siops_run/incident"
+  --port "${siops_frontend##*:}" --flags "$SIOPS_FLAG_DIR" --output "$siops_run/incident"
 ```
 
 The workload sends successful requests to the local fixture before enabling the built-in cart failure flag. The first observed HTTP 5xx defines the alert timestamp. The script restores the flag and writes public timestamps to `alert.json`. Evaluator-only fields and probe statuses are stored under `incident/evaluator/`. A missing 5xx fails the scenario.
