@@ -95,6 +95,6 @@ Use `siops watch ./probes.jsonl ./otlp ./live-run` while a producer appends prob
 
 ## Benchmarks
 
-See the [offline comparison with BARO](benchmarks/re2_ob_offline_rca.md), the [development policy comparison](benchmarks/re2_ob_agent_dev.md), the [held-out robustness report](benchmarks/re2_ob_robustness.md), and the [probe-to-RCA pilot](benchmarks/otel_demo_e2e.md).
+See the [offline comparison with BARO](benchmarks/re2_ob_offline_rca.md), the [development policy comparison](benchmarks/re2_ob_agent_dev.md), the [held-out robustness report](benchmarks/re2_ob_robustness.md), the [probe-to-RCA pilot](benchmarks/otel_demo_e2e.md), and the [two-service crossover](benchmarks/otel_demo_crossover.md).
 
 SIOps is available under the [Apache License, Version 2.0](LICENSE).

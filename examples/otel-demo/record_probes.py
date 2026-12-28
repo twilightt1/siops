@@ -1,9 +1,9 @@
-"""Collect local cart probes for the end-to-end alert benchmark."""
+"""Collect probes on the isolated OpenTelemetry Demo storefront."""
 
 import argparse
 import json
 from datetime import UTC, datetime
-from http.client import HTTPException
+from http.client import HTTPConnection, HTTPException
 from pathlib import Path
 from time import monotonic, sleep
 
@@ -14,6 +14,10 @@ from siops.telemetry import ServiceId
 
 _MONITOR = ServiceId(name="storefront")
 _CAUSE = "cart"
+_CROSSOVER_MONITORS = {
+    "cart": ServiceId(name="storefront-cart"),
+    "product-catalog": ServiceId(name="storefront-item"),
+}
 _VARIANTS = {
     "sham": ("off", 0.8),
     "transient": ("100%", 0.8),
@@ -23,35 +27,67 @@ _BEFORE = 36
 _AFTER = 36
 
 
-def collect(port: int, flags_file: Path, scenario: str, output: Path) -> None:
+def product(port: int) -> int:
+    connection = HTTPConnection("127.0.0.1", port, timeout=6)
+    try:
+        connection.request("GET", "/api/products/OLJCESPC7Z?currencyCode=USD")
+        response = connection.getresponse()
+        response.read()
+        return response.status
+    finally:
+        connection.close()
+
+
+def collect(
+    port: int,
+    flags_file: Path,
+    scenario: str,
+    output: Path,
+    target: str | None,
+) -> None:
     output.mkdir(exist_ok=False)
     evaluator = output / "evaluator"
     evaluator.mkdir()
     original = flags_file.read_text(encoding="utf-8")
     config = json.loads(original)
-    flag = config["flags"]["cartFailure"]
-    if flag["defaultVariant"] != "off" or flag["variants"]["100%"] != 1:
+    flags = config["flags"]
+    cart_flag = flags["cartFailure"]
+    if cart_flag["defaultVariant"] != "off" or cart_flag["variants"]["100%"] != 1:
         raise ValueError("expected the original OpenTelemetry Demo cart flag")
     variant, duration = _VARIANTS[scenario]
+    probes = [(call, _MONITOR)]
+    if target is not None:
+        probes = [
+            (call, _CROSSOVER_MONITORS["cart"]),
+            (product, _CROSSOVER_MONITORS["product-catalog"]),
+        ]
+    if target == "product-catalog":
+        flag = flags["productCatalogFailure"]
+        condition = flag["targeting"]["if"]
+        if condition[1:] != ["off", "off"] or flag["variants"]["on"] is not True:
+            raise ValueError("expected the original OpenTelemetry Demo catalog flag")
+        condition[1] = "on" if scenario != "sham" else "off"
+    else:
+        cart_flag["defaultVariant"] = variant
 
     with (output / "probes.jsonl").open("x", encoding="utf-8") as stream:
 
         def observe(seconds: float) -> None:
             deadline = monotonic() + seconds
             while monotonic() < deadline:
-                try:
-                    status = call(port)
-                except (TimeoutError, OSError, HTTPException):
-                    status = None
-                sample = ProbeOutcome(
-                    observed_at=datetime.now(UTC), service=_MONITOR, status=status
-                )
-                stream.write(sample.model_dump_json() + "\n")
+                for probe, service in probes:
+                    try:
+                        status = probe(port)
+                    except (TimeoutError, OSError, HTTPException):
+                        status = None
+                    sample = ProbeOutcome(
+                        observed_at=datetime.now(UTC), service=service, status=status
+                    )
+                    stream.write(sample.model_dump_json() + "\n")
                 stream.flush()
                 sleep(0.45)
 
         observe(_BEFORE)
-        flag["defaultVariant"] = variant
         change = datetime.now(UTC)
         replace(flags_file, json.dumps(config))
         try:
@@ -63,7 +99,8 @@ def collect(port: int, flags_file: Path, scenario: str, output: Path) -> None:
 
     latency_target = {
         "scenario": scenario,
-        "culprit": _CAUSE if scenario != "sham" else None,
+        "culprit": (target or _CAUSE) if scenario != "sham" else None,
+        "monitor": (_CROSSOVER_MONITORS[target] if target else _MONITOR).name,
         "changed_at": change.isoformat(),
         "restored_at": restore.isoformat(),
     }
@@ -78,10 +115,12 @@ if __name__ == "__main__":
     parser.add_argument("--flags", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--scenario", required=True, choices=sorted(_VARIANTS))
+    parser.add_argument("--target", choices=sorted(_CROSSOVER_MONITORS))
     options = parser.parse_args()
     collect(
         options.port,
         options.flags / "demo.flagd.json",
         options.scenario,
         options.output,
+        options.target,
     )

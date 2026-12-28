@@ -1,0 +1,15 @@
+services:
+  frontend:
+    depends_on:
+      product-catalog:
+        condition: service_healthy
+  product-catalog:
+    container_name: !reset null
+    restart: "no"
+    ports: !reset []
+    environment:
+      OTEL_METRIC_EXPORT_INTERVAL: "5000"
+  astronomy-db:
+    container_name: !reset null
+    restart: "no"
+    ports: !reset []

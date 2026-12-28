@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0a3
+
+- Added `siops watch` to follow local probe streams and publish detection, recovery, and RCA events while the Collector is still running.
+- Added a Cart and Product Catalog crossover with paired alert thresholds, a fixed query budget, and an audit of the resulting evidence.
+- Added an installed-wheel smoke check for the live CLI and its offline report.
+
+The watcher expects a single append-only probe file and an independently running Collector. The published demo benchmarks cover one application.
+
 ## 0.1.0a2
 
 - Added `siops triage` to detect and group failures from HTTP probes, capture bounded telemetry, and run a fixed-budget investigation.

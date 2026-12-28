@@ -64,6 +64,8 @@ uv run --locked --extra lab siops report "$siops_run/e2e/predictions/a/case-3/2"
 
 Open `incident-report.html` locally. Candidate links point to the saved query ledger and evidence checksums. Trace dependencies come from the replay bundle and may include spans outside the five evidence queries. The report omits raw log bodies and evaluator records.
 
+Pass `crossover` as the last argument to `validate.sh` to start Product Catalog and its database on each stack. The crossover probes both paths during each episode and alternates the fault target. It takes about eleven minutes after startup. See the [crossover protocol](../../benchmarks/otel_demo_crossover.md).
+
 ### Watch the incident as it happens
 
 With the local compose stack running, start the probe recorder and attach the watcher to its append-only log.
