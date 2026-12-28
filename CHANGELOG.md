@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0a13
+
+- Added repeatable `--prioritize-service` hints to `siops agent`. Accepts service names and qualified JSON identities in both deterministic and local-model investigations.
+
 ## 0.1.0a12
 
 - Added `--reference-end` to `siops agent` and `siops investigate` so a known reference period can end before the incident starts.

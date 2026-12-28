@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
+from typer import BadParameter
 from typer.testing import CliRunner
 
 from siops.agent.evidence import EvidenceStore
@@ -180,6 +181,97 @@ def test_agent_cli_defaults_to_fixed_and_persists_artifacts(tmp_path: Path) -> N
         (evidence / f"{call['evidence']['artifact_id']}.json").is_file()
         for call in report["calls"]
     )
+
+
+def test_agent_cli_prioritizes_services_without_changing_candidate_scores(
+    tmp_path: Path,
+) -> None:
+    _bundle(tmp_path)
+    evidence = tmp_path / "prioritized"
+    command = [
+        "agent",
+        str(tmp_path / "ob-agent"),
+        "--queries",
+        "2",
+    ]
+    runner = CliRunner()
+    native = runner.invoke(app, [*command, "--evidence-dir", str(tmp_path / "native")])
+    context = runner.invoke(
+        app,
+        [
+            *command,
+            "--prioritize-service",
+            UI.name,
+            "--prioritize-service",
+            ORDERS.name,
+            "--evidence-dir",
+            str(evidence),
+        ],
+    )
+    assert native.exit_code == 0, native.output
+    assert context.exit_code == 0, context.output
+    report = json.loads(context.stdout)
+    assert [call["service"]["name"] for call in report["calls"]] == [
+        UI.name,
+        ORDERS.name,
+    ]
+    assert report["candidates"] == json.loads(native.stdout)["candidates"]
+
+    rejected = tmp_path / "rejected"
+    for options, message in (
+        (["missing-service"], "missing from"),
+        ([UI.name, UI.model_dump_json()], "more than once"),
+        (["{not-json}"], "valid JSON"),
+    ):
+        flags = [part for value in options for part in ("--prioritize-service", value)]
+        invalid = runner.invoke(
+            app,
+            [*command, *flags, "--evidence-dir", str(rejected)],
+            standalone_mode=False,
+        )
+        assert isinstance(invalid.exception, BadParameter)
+        assert message in invalid.exception.message
+        assert invalid.exception.param_hint == "--prioritize-service"
+        assert not rejected.exists()
+
+
+def test_agent_cli_resolves_qualified_service_identities(tmp_path: Path) -> None:
+    first = ServiceId(name="checkout", namespace="shop", environment="test")
+    second = first.model_copy(update={"environment": "prod"})
+    bundle = write_incident_bundle(
+        tmp_path / "multi-environment",
+        services=(first, second),
+        incident=Incident(
+            incident_id="multi-environment",
+            source="fixture",
+            observation_start=START,
+            observation_end=END,
+            available_signals=(Signal.METRICS,),
+        ),
+        metrics=(),
+    )
+    runner = CliRunner()
+    evidence = tmp_path / "scoped"
+    command = [
+        "agent",
+        str(bundle),
+        "--queries",
+        "1",
+        "--evidence-dir",
+        str(evidence),
+        "--prioritize-service",
+    ]
+    ambiguous = runner.invoke(app, [*command, first.name], standalone_mode=False)
+    assert isinstance(ambiguous.exception, BadParameter)
+    assert "ambiguous" in ambiguous.exception.message and not evidence.exists()
+
+    scoped = runner.invoke(app, [*command, first.model_dump_json()])
+    assert scoped.exit_code == 0, scoped.output
+    report = json.loads(scoped.stdout)
+    (call,) = report["calls"]
+    assert ServiceId.model_validate(call["service"]) == first
+    assert call["status"] == Availability.EMPTY
+    assert report["abstained"]
 
 
 def test_agent_cli_uses_explicit_incident_time_to_bound_evidence(

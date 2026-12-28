@@ -85,6 +85,8 @@ jobs:
           jq -e '.reference.end == "2026-01-01T00:00:54Z" and .incident.start == .reference.end and .calls[-1].window.end == .incident.end' "$sample_dir/anchored.json"
           "${wheel_run[@]}" siops agent "$sample_dir/sample" --reference-end 2026-01-01T00:00:48Z --incident-at 2026-01-01T00:01:05Z --window-seconds 30 --evidence-dir "$sample_dir/earlier-reference" > "$sample_dir/earlier-reference.json"
           jq -e '.reference.start == "2026-01-01T00:00:18Z" and .reference.end == "2026-01-01T00:00:48Z" and .incident.start == "2026-01-01T00:01:05Z" and .calls[-1].window.end == .incident.end and (.calls | length) == 5 and .candidates[0].service.name == "inventory"' "$sample_dir/earlier-reference.json"
+          "${wheel_run[@]}" siops agent "$sample_dir/sample" --prioritize-service inventory --prioritize-service checkout --queries 2 --evidence-dir "$sample_dir/prioritized" > "$sample_dir/prioritized.json"
+          jq -e '[.calls[].service.name] == ["inventory", "checkout"] and .candidates[0].service.name == "inventory"' "$sample_dir/prioritized.json"
           "${wheel_run[@]}" siops agent "$sample_dir/sample" --policy trace-challenger --preserve-metric-attributes --evidence-dir "$sample_dir/trace" > "$sample_dir/trace.json"
           jq -e '.candidates[0].service.name == "inventory" and (.calls | length) == 5 and .calls[-1].signal == "traces"' "$sample_dir/trace.json"
           touch "$sample_dir/probes.jsonl"

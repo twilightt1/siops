@@ -1,6 +1,6 @@
 """Keep telemetry collection and local model reasoning in separate graph nodes."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from time import monotonic
 from typing import TypedDict
 
@@ -60,11 +60,18 @@ class InvestigationWorkflow:
         *,
         reference: TimeWindow,
         incident: TimeWindow,
+        priorities: Mapping[ServiceId, float] | None = None,
     ) -> WorkflowResult:
         def observe(state: _State) -> _State:
             report = Investigator(
                 self.policy, preserve_metric_attributes=self.preserve_metric_attributes
-            ).run(tools, services, reference=reference, incident=incident)
+            ).run(
+                tools,
+                services,
+                reference=reference,
+                incident=incident,
+                priorities=priorities,
+            )
             return {"investigation": report}
 
         def reason(state: _State) -> _State:

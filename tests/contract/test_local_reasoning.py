@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from siops.agent.evidence import EvidenceStore
+from siops.agent.investigation import Policy
 from siops.agent.reasoning import ModelReply, ReasoningMode
 from siops.agent.tools import InvestigationTools
 from siops.agent.workflow import InvestigationWorkflow
@@ -98,6 +99,26 @@ def test_workflow_accepts_only_observed_evidence_and_accounts_for_tokens(
     assert same.candidate == FIRST
     assert "detector_candidates" not in model.prompts[1]
     assert len(tools.calls) == 2
+
+
+def test_workflow_collects_evidence_in_the_supplied_service_order(
+    tmp_path: Path,
+) -> None:
+    tools, store = _make_tools(tmp_path)
+    result = InvestigationWorkflow(
+        StubModel('{"candidate":"s1","evidence":["e2"]}'),
+        mode=ReasoningMode.HYBRID,
+        policy=Policy.FIXED,
+    ).run(
+        tools,
+        store,
+        [FIRST, SECOND],
+        reference=REFERENCE,
+        incident=INCIDENT,
+        priorities={SECOND: 1},
+    )
+    assert [call.service for call in result.investigation.calls] == [SECOND, FIRST]
+    assert result.investigation.candidates[0].service == FIRST
 
 
 @pytest.mark.parametrize(

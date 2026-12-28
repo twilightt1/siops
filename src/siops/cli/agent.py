@@ -5,11 +5,12 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
+from pydantic import ValidationError
 
 from siops.agent.evidence import EvidenceStore
 from siops.agent.investigation import Investigator, Policy
 from siops.agent.tools import InvestigationTools
-from siops.telemetry import Availability
+from siops.telemetry import Availability, ServiceId
 
 from ._windows import incident_windows
 
@@ -18,6 +19,44 @@ class ReasonerChoice(StrEnum):
     DETERMINISTIC = "deterministic"
     LLM_ONLY = "llm-only"
     HYBRID = "hybrid"
+
+
+def _service_priorities(
+    selections: list[str] | None, inventory: tuple[ServiceId, ...]
+) -> dict[ServiceId, float]:
+    values = selections or []
+    priorities: dict[ServiceId, float] = {}
+    for index, raw in enumerate(values):
+        value = raw.strip()
+        if value.startswith("{"):
+            try:
+                identity = ServiceId.model_validate_json(value)
+            except ValidationError as error:
+                raise typer.BadParameter(
+                    "Provide a unique service name or a valid JSON service identity.",
+                    param_hint="--prioritize-service",
+                ) from error
+            matches = {service for service in inventory if service == identity}
+        else:
+            matches = {service for service in inventory if service.name == value}
+        if not matches:
+            raise typer.BadParameter(
+                f"Service {value!r} is missing from the bundle inventory.",
+                param_hint="--prioritize-service",
+            )
+        if len(matches) > 1:
+            raise typer.BadParameter(
+                f"Service {value!r} is ambiguous. Provide its full JSON service identity.",
+                param_hint="--prioritize-service",
+            )
+        (service,) = matches
+        if service in priorities:
+            raise typer.BadParameter(
+                f"Service {value!r} was supplied more than once.",
+                param_hint="--prioritize-service",
+            )
+        priorities[service] = len(values) - index
+    return priorities
 
 
 def investigate_agent(
@@ -52,6 +91,12 @@ def investigate_agent(
             help="ISO 8601 timestamp with offset ending the reference window."
         ),
     ] = None,
+    prioritize_service: Annotated[
+        list[str] | None,
+        typer.Option(
+            help="Unique service name or JSON service identity. Repeat in priority order."
+        ),
+    ] = None,
 ) -> None:
     """Choose and audit telemetry queries, with optional local model reasoning."""
     try:
@@ -78,6 +123,7 @@ def investigate_agent(
     if inventory.status is Availability.UNAVAILABLE:
         typer.echo("Bundle service inventory is unavailable.", err=True)
         raise typer.Exit(code=1)
+    priorities = _service_priorities(prioritize_service, inventory.records)
     if mask_seed is not None:
         reader = reader.with_missing_telemetry(seed=mask_seed)
 
@@ -94,7 +140,13 @@ def investigate_agent(
     if reasoner is ReasonerChoice.DETERMINISTIC:
         report = Investigator(
             policy, preserve_metric_attributes=preserve_metric_attributes
-        ).run(tools, inventory.records, reference=reference, incident=incident)
+        ).run(
+            tools,
+            inventory.records,
+            reference=reference,
+            incident=incident,
+            priorities=priorities,
+        )
         typer.echo(report.model_dump_json(indent=2))
         return
     if not model:
@@ -119,5 +171,12 @@ def investigate_agent(
         policy=policy,
         preserve_metric_attributes=preserve_metric_attributes,
         max_tokens=model_tokens,
-    ).run(tools, store, inventory.records, reference=reference, incident=incident)
+    ).run(
+        tools,
+        store,
+        inventory.records,
+        reference=reference,
+        incident=incident,
+        priorities=priorities,
+    )
     typer.echo(result.model_dump_json(indent=2))

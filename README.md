@@ -9,7 +9,7 @@ The [research report](https://github.com/twilightt1/siops/blob/v0.1.0a8/docs/res
 From a Python 3.11 or 3.12 virtual environment, install the release wheel with the telemetry tools.
 
 ```sh
-python -m pip install 'siops[lab] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a12/siops-0.1.0a12-py3-none-any.whl'
+python -m pip install 'siops[lab] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a13/siops-0.1.0a13-py3-none-any.whl'
 siops --version
 ```
 
@@ -19,7 +19,7 @@ Download the small sample generator for this release to try the CLI from any dir
 
 ```sh
 sample_dir=$(mktemp -d)
-curl -fsSL https://raw.githubusercontent.com/twilightt1/siops/v0.1.0a12/examples/make_sample_bundle.py \
+curl -fsSL https://raw.githubusercontent.com/twilightt1/siops/v0.1.0a13/examples/make_sample_bundle.py \
   -o "$sample_dir/make_sample_bundle.py"
 python "$sample_dir/make_sample_bundle.py" "$sample_dir/sample"
 siops inspect "$sample_dir/sample" --seed 4101
@@ -98,6 +98,8 @@ uv run --extra lab siops agent ./incident-0042 --queries 5 --evidence-dir ./run/
 ```
 
 The default fixed policy uses a preset query order. `--policy adaptive` selects each subsequent query from the evidence received so far. Both use the same evidence scoring. `--mask-seed` applies the 30% replay mask. The report links the observed candidates to saved query responses by artifact ID and records abstention, tool calls and the stop reason.
+
+If you know which services a failing request uses, repeat `--prioritize-service` in the desired order. Each value can be a unique service name or a JSON identity such as `'{"name":"checkout","namespace":"store","environment":"production"}'`. The agent uses these priorities when scheduling queries and scores candidates using the resulting evidence. The same query budget applies.
 
 For an asymmetric observation window, pass the alert time to `siops agent --incident-at` as an ISO 8601 timestamp with an offset. The CLI uses the bundle midpoint by default. `--window-seconds` caps each side of the chosen timestamp at the available telemetry bounds. The JSON report records both time windows, and the query evidence records the bounded window each call used.
 
