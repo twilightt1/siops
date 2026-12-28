@@ -10,15 +10,15 @@ The [RE2-OB benchmark](re2_ob_robustness.md) begins with a known incident. Here 
 - For matched alerts, a 30-second baseline and a 30-second incident window surround detection. The fixed investigator has five queries. RCA Top-1 uses all sustained incidents as its denominator, including misses and abstentions. The runner stores the label-free bundle, prediction and verified evidence links for replay.
 - Detection delay runs from enabling the flag to the observation that confirms the alert. It includes flag propagation and probe completion. It excludes the subsequent 30-second capture window, Collector flush, and RCA runtime. File-based triage is an event-time replay after collection.
 
-## First paired run
+## Two independent executions
 
 | Successive failures | Sustained incidents detected | False alerts | Detection F1 | Median detection delay | False alerts per negative hour | End-to-end Top-1 |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | 2/2 | 1 | 0.80 | 1.18 s | 8.27 | 2/2 |
-| 2 | 2/2 | 0 | 1.00 | 1.99 s | 0.00 | 2/2 |
-| 3 | 2/2 | 0 | 1.00 | 2.78 s | 0.00 | 2/2 |
+| 1 | 4/4 | 2 | 0.80 | 1.01 s | 8.26 | 4/4 |
+| 2 | 4/4 | 1 | 0.89 | 1.71 s | 4.13 | 4/4 |
+| 3 | 4/4 | 0 | 1.00 | 2.46 s | 0.00 | 4/4 |
 
-The two sham runs yielded zero HTTP 5xx. One transient yielded no sampled failure and the other yielded one, triggering the one-failure detector. The sustained runs yielded 50 and 51 HTTP 500 responses. Both sustained incidents ranked `cart` first after five queries at all thresholds. The negative exposure was 435 seconds. The hourly false-alert statistic scales that exposure and is unstable at this sample size. The results support two failures as a practical pilot default on this traffic pattern. They do not estimate production precision or compare detectors across incident types.
+All four sham cases yielded zero HTTP 5xx. The sampled transient bursts contained 0, 1, 0 and 2 failures across the two executions. The sustained cases yielded 49–52 HTTP 500 responses and ranked `cart` first after five queries at all thresholds. The default of two failures paged on the two-probe transient. Three failures avoided both transient alerts and increased the pooled median detection delay by 0.75 seconds relative to two. Negative exposure totaled 871 seconds. The hourly false-alert statistic scales that exposure and is unstable at this sample size. This experiment cannot estimate production precision or compare detectors across incident types.
 
 ## Reproduce
 
