@@ -52,3 +52,14 @@ The bundle is independent of the demo stack. Repeat `siops inspect` or `siops ag
 For other local Collector instances, export uncompressed OTLP JSON Lines into `metrics.jsonl`, `logs.jsonl`, and `traces.jsonl`. Capture accepts absent signals and uses `service.name` for identity, with namespace and environment when supplied. Numeric gauge and sum points use the original values. Histogram means are exposed as separate `.mean` metrics when both sum and count are defined. The reader includes records whose event timestamps fall inside the half-open UTC window and ignores the unfinished trailing batch of a file. Use short-lived capture directories. Each signal file is limited to 64 MiB and each batch to 8 MiB.
 
 The source and bundle contain telemetry from local demo requests. Review telemetry and evidence before sharing either directory. For reference, see [OpenTelemetry Demo feature flags](https://opentelemetry.io/docs/demo/feature-flags/) and the [Collector file exporter](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/exporter/fileexporter/README.md).
+
+## Reproduce probe-driven detection and investigation
+
+The validation runs two isolated stacks. Each emits healthy, transient, and sustained probe outcomes to JSON Lines and saves the planned fault intervals in an evaluator directory. It then runs the three fixed alert thresholds and joins predictions with the evaluator record.
+
+```sh
+bash examples/otel-demo/validate.sh "$siops_run/upstream" "$siops_run/e2e"
+uv run --locked --extra lab siops report "$siops_run/e2e/predictions/a/case-3/2" "$siops_run/incident-report.html"
+```
+
+Open `incident-report.html` locally. Candidate links point to the saved query ledger and evidence checksums. Trace dependencies come from the replay bundle and may include spans outside the five evidence queries. The report omits raw log bodies and evaluator records.

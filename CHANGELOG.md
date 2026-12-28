@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0a2
+
+- Added `siops triage` to detect and group failures from HTTP probes, capture bounded telemetry, and run a fixed-budget investigation.
+- Added `siops report` for offline HTML alert details, candidate evidence verification and trace dependencies.
+- Added reproducible local OpenTelemetry sessions with sham, transient and sustained failures and separate detection and RCA scoring.
+
+Triage runs from recorded probes and flushed Collector files. The alert scorecard covers one demo failure type with a small number of episodes.
+
 ## 0.1.0a1
 
 - Added the SIOps CLI for inspecting Incident Bundles, running offline RCA, executing bounded investigations, and capturing Collector OTLP files.

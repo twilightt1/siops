@@ -82,8 +82,17 @@ The LangGraph workflow sends compact comparisons to the local model and checks e
 
 `siops capture` reads Collector OTLP JSON Lines exports over an explicit UTC observation window and writes a replayable Incident Bundle. See the [local OpenTelemetry Demo walkthrough](examples/otel-demo/README.md) for a cart failure, its alert, and the separate evaluator record.
 
+For probe-driven investigations, feed timestamped HTTP outcomes and local Collector exports to `siops triage`. Open the resulting alert summary, ranked candidates, query ledger and trace dependencies with `siops report`.
+
+```sh
+uv run --extra lab siops triage ./probes.jsonl ./otlp ./triage-run
+uv run --extra lab siops report ./triage-run ./incident-report.html
+```
+
+Each line in the probe log carries a timezone-aware `observed_at`, a `service` identity object, and an HTTP `status` or `null` for transport failure. The default opens an alert after two consecutive 5xx or failed probes and closes it after two responses below 500. A gap longer than ten seconds resets a streak. The workflow uses 30 seconds of telemetry on either side of detection and five fixed queries. Run triage after the Collector has flushed the window.
+
 ## Benchmarks
 
-See the [offline comparison with BARO](benchmarks/re2_ob_offline_rca.md), the [development policy comparison](benchmarks/re2_ob_agent_dev.md), and the [held-out robustness report](benchmarks/re2_ob_robustness.md).
+See the [offline comparison with BARO](benchmarks/re2_ob_offline_rca.md), the [development policy comparison](benchmarks/re2_ob_agent_dev.md), the [held-out robustness report](benchmarks/re2_ob_robustness.md), and the [probe-to-RCA pilot](benchmarks/otel_demo_e2e.md).
 
 SIOps is available under the [Apache License, Version 2.0](LICENSE).
