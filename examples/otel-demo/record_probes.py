@@ -2,6 +2,7 @@
 
 import argparse
 import json
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from http.client import HTTPConnection, HTTPException
 from pathlib import Path
@@ -25,17 +26,28 @@ _VARIANTS = {
 }
 _BEFORE = 36
 _AFTER = 36
+_WORKLOAD = (
+    ("/api/currency", ServiceId(name="storefront-currency")),
+    (
+        "/api/recommendations?productIds=OLJCESPC7Z&sessionId=siops&currencyCode=USD",
+        ServiceId(name="storefront-recommendations"),
+    ),
+)
 
 
-def product(port: int) -> int:
+def get(port: int, path: str) -> int:
     connection = HTTPConnection("127.0.0.1", port, timeout=6)
     try:
-        connection.request("GET", "/api/products/OLJCESPC7Z?currencyCode=USD")
+        connection.request("GET", path)
         response = connection.getresponse()
         response.read()
         return response.status
     finally:
         connection.close()
+
+
+def product(port: int) -> int:
+    return get(port, "/api/products/OLJCESPC7Z?currencyCode=USD")
 
 
 def collect(
@@ -44,6 +56,7 @@ def collect(
     scenario: str,
     output: Path,
     target: str | None,
+    expanded_workload: bool = False,
 ) -> None:
     output.mkdir(exist_ok=False)
     evaluator = output / "evaluator"
@@ -70,7 +83,15 @@ def collect(
     else:
         cart_flag["defaultVariant"] = variant
 
-    with (output / "probes.jsonl").open("x", encoding="utf-8") as stream:
+    background = (
+        (output / "workload.jsonl").open("x", encoding="utf-8")
+        if expanded_workload
+        else nullcontext()
+    )
+    with (
+        (output / "probes.jsonl").open("x", encoding="utf-8") as stream,
+        background as workload,
+    ):
 
         def observe(seconds: float) -> None:
             deadline = monotonic() + seconds
@@ -85,6 +106,19 @@ def collect(
                     )
                     stream.write(sample.model_dump_json() + "\n")
                 stream.flush()
+                if workload is not None:
+                    for path, service in _WORKLOAD:
+                        try:
+                            status = get(port, path)
+                        except (TimeoutError, OSError, HTTPException):
+                            status = None
+                        sample = ProbeOutcome(
+                            observed_at=datetime.now(UTC),
+                            service=service,
+                            status=status,
+                        )
+                        workload.write(sample.model_dump_json() + "\n")
+                    workload.flush()
                 sleep(0.45)
 
         observe(_BEFORE)
@@ -116,6 +150,7 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--scenario", required=True, choices=sorted(_VARIANTS))
     parser.add_argument("--target", choices=sorted(_CROSSOVER_MONITORS))
+    parser.add_argument("--expanded-workload", action="store_true")
     options = parser.parse_args()
     collect(
         options.port,
@@ -123,4 +158,5 @@ if __name__ == "__main__":
         options.scenario,
         options.output,
         options.target,
+        options.expanded_workload,
     )

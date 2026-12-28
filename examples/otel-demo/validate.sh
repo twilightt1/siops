@@ -7,7 +7,11 @@ upstream=$(cd "${1:?pass the OpenTelemetry Demo 3.2.0 checkout}" && pwd)
 mkdir "${2:?pass a new results directory}"
 output=$(cd "$2" && pwd)
 profile=${3:-cart}
-case "$profile" in cart|crossover) ;; *) printf 'Unknown profile: %s\n' "$profile" >&2; exit 1 ;; esac
+case "$profile" in cart|crossover|expanded) ;; *) printf 'Unknown profile: %s\n' "$profile" >&2; exit 1 ;; esac
+evaluation_profile=$profile
+if [[ "$profile" == expanded ]]; then
+    evaluation_profile=crossover
+fi
 cd "$repo"
 
 if [[ "$(git -C "$upstream" rev-parse HEAD)" != a099e92e31106ccd7466378655365bcafbfd5ccf ]]; then
@@ -29,8 +33,11 @@ run_session() (
 
     compose() {
         overlays=(-f "$repo/examples/otel-demo/compose.siops.yaml")
-        if [[ "$profile" == crossover ]]; then
+        if [[ "$evaluation_profile" == crossover ]]; then
             overlays+=(-f "$repo/examples/otel-demo/compose.crossover.yaml")
+        fi
+        if [[ "$profile" == expanded ]]; then
+            overlays+=(-f "$repo/examples/otel-demo/compose.expanded.yaml")
         fi
         docker compose -p "siops-e2e-$$-$name" --env-file "$upstream/.env" \
             -f "$upstream/compose.yaml" "${overlays[@]}" "$@"
@@ -42,9 +49,12 @@ run_session() (
     for scenario in "$@"; do
         number=$((number + 1))
         options=()
-        if [[ "$profile" == crossover ]]; then
+        if [[ "$evaluation_profile" == crossover ]]; then
             options=(--target "${scenario%:*}")
             scenario=${scenario#*:}
+        fi
+        if [[ "$profile" == expanded ]]; then
+            options+=(--expanded-workload)
         fi
         uv run --locked --extra lab python examples/otel-demo/record_probes.py \
             --port "${endpoint##*:}" --flags "$SIOPS_FLAG_DIR" --scenario "$scenario" \
@@ -54,7 +64,7 @@ run_session() (
     sleep 5
 )
 
-if [[ "$profile" == crossover ]]; then
+if [[ "$evaluation_profile" == crossover ]]; then
     order_a=(cart:sham cart:transient product-catalog:sustained cart:sustained product-catalog:transient product-catalog:sustained cart:sustained)
     order_b=(cart:sustained product-catalog:transient product-catalog:sustained cart:sham cart:transient cart:sustained product-catalog:sustained)
 else
@@ -74,7 +84,7 @@ if [[ "$status" != 0 ]]; then
 fi
 
 uv run --locked --extra lab python benchmarks/otel_demo_e2e.py predict \
-    --source "$output" --output "$output/predictions" --profile "$profile"
+    --source "$output" --output "$output/predictions" --profile "$evaluation_profile"
 uv run --locked --extra lab python benchmarks/otel_demo_e2e.py score \
     --predictions "$output/predictions" --evaluator "$output" --output "$output/result.json" \
-    --profile "$profile"
+    --profile "$evaluation_profile"

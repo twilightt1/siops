@@ -7,6 +7,11 @@ from pathlib import Path
 from otel_demo_e2e import cases
 from re2_ob_rca import read, write
 
+_AVAILABILITY_POLICIES = {
+    "raw_fixed": (False, "fixed"),
+    "raw_trace": (False, "trace-challenger"),
+    "trace_fallback": (False, "trace-fallback"),
+}
 _PROFILES = {
     "factorial": {
         "raw_fixed": (False, "fixed"),
@@ -14,26 +19,38 @@ _PROFILES = {
         "raw_trace": (False, "trace-challenger"),
         "attributes_trace": (True, "trace-challenger"),
     },
-    "availability": {
-        "raw_fixed": (False, "fixed"),
-        "raw_trace": (False, "trace-challenger"),
-        "trace_fallback": (False, "trace-fallback"),
-    },
+    "availability": _AVAILABILITY_POLICIES,
+    "inventory": _AVAILABILITY_POLICIES,
 }
 _DETECTION_FAILURES = 2
 _QUERIES = 5
+_EXPANDED = (
+    "cart",
+    "currency",
+    "flagd",
+    "frontend",
+    "product-catalog",
+    "recommendation",
+)
 
 
 def predict(
-    source: Path, destination: Path, mask_seed: int | None, profile: str
+    source: Path,
+    destination: Path,
+    mask_seed: int | None,
+    profile: str,
+    rotation: int = 0,
 ) -> None:
     from siops.agent.evidence import EvidenceStore
     from siops.agent.investigation import Investigator, Policy
     from siops.agent.tools import InvestigationTools
+    from siops.rca.rankers import service_key
     from siops.telemetry import TimeWindow
     from siops.telemetry.replay import ReplayReader
     from siops.triage import TriageRun
 
+    if not 0 <= rotation < len(_EXPANDED) or (rotation and profile != "inventory"):
+        raise ValueError("service rotation is only supported by the expanded inventory")
     destination.mkdir()
     rows = []
     for index, (session, case) in enumerate(cases("crossover"), 1):
@@ -44,6 +61,7 @@ def predict(
         runs = []
         for entry in triage.entries:
             reports = {}
+            service_order = ()
             if entry.status == "investigated":
                 bundle = ReplayReader.from_bundle(
                     recorded / entry.incident_id / "bundle"
@@ -59,6 +77,19 @@ def predict(
                 if mask_seed is not None:
                     bundle = bundle.with_missing_telemetry(seed=100 * mask_seed + index)
                 inventory = bundle.get_services().records
+                priorities = None
+                if profile == "inventory":
+                    ordered = sorted(inventory, key=service_key)
+                    if tuple(service.name for service in ordered) != _EXPANDED:
+                        raise ValueError(
+                            f"unexpected expanded services in {session}/{case}: {ordered}"
+                        )
+                    ordered = ordered[rotation:] + ordered[:rotation]
+                    service_order = tuple(service.name for service in ordered)
+                    priorities = {
+                        service: float(len(ordered) - index)
+                        for index, service in enumerate(ordered)
+                    }
                 pivot = entry.alert.detected_at
                 cutoff = TimeWindow(start=pivot, end=entry.window.end)
                 reference = TimeWindow(start=entry.window.start, end=pivot)
@@ -78,7 +109,13 @@ def predict(
                     report = Investigator(
                         Policy(policy),
                         preserve_metric_attributes=attributes,
-                    ).run(tools, inventory, reference=reference, incident=cutoff)
+                    ).run(
+                        tools,
+                        inventory,
+                        reference=reference,
+                        incident=cutoff,
+                        priorities=priorities,
+                    )
                     reports[name] = report.model_dump(mode="json")
                 call_comparison = {
                     name: [
@@ -100,19 +137,37 @@ def predict(
                     )
                 if any(calls[:4] != fixed[:4] for calls in call_comparison.values()):
                     raise ValueError("initial metrics did not match across schedules")
+                if profile == "inventory" and (
+                    any(len(calls) != _QUERIES for calls in call_comparison.values())
+                    or tuple(call[0]["name"] for call in fixed) != service_order[:5]
+                    or any(call[1] != "metrics" for call in fixed)
+                ):
+                    raise ValueError(
+                        "expanded inventory did not spend the locked budget"
+                    )
             runs.append(
                 {
                     "id": entry.incident_id,
                     "alert": entry.alert.model_dump(mode="json"),
                     "status": entry.status,
                     "methods": reports,
+                    **(
+                        {"service_order": service_order}
+                        if profile == "inventory"
+                        else {}
+                    ),
                 }
             )
         rows.append({"session": session, "case": case, "alerts": runs})
         print(f"{session}/{case}: {len(runs)} alerts", flush=True)
     write(
         destination / "predictions.json",
-        {"profile": profile, "mask_seed": mask_seed, "rows": rows},
+        {
+            "profile": profile,
+            "mask_seed": mask_seed,
+            "rows": rows,
+            **({"rotation": rotation} if profile == "inventory" else {}),
+        },
     )
 
 
@@ -134,6 +189,7 @@ def score(predictions: list[Path], evaluator: Path, output: Path, profile: str) 
     rows = []
     streams = []
     seeds = set()
+    rotations = set()
     frozen_cases = list(cases("crossover"))
     for prediction in predictions:
         ledger = read(prediction)
@@ -154,7 +210,11 @@ def score(predictions: list[Path], evaluator: Path, output: Path, profile: str) 
         if seed in seeds:
             raise ValueError("each scoring condition needs a distinct mask seed")
         seeds.add(seed)
+        if profile == "inventory":
+            rotations.add(ledger["rotation"])
         streams.extend((seed, row) for row in series)
+    if profile == "inventory" and len(rotations) != 1:
+        raise ValueError("score each service order separately")
     if None in seeds and len(seeds) > 1:
         raise ValueError("score full and masked telemetry separately")
     for seed, row in streams:
@@ -179,6 +239,39 @@ def score(predictions: list[Path], evaluator: Path, output: Path, profile: str) 
         if reports and reports.keys() != methods.keys():
             raise ValueError("prediction does not contain all required policy reports")
         fallback_calls = reports.get("trace_fallback", {}).get("calls", [])
+        service_order = (
+            detected["service_order"]
+            if detected and reports and profile == "inventory"
+            else None
+        )
+        inventory_fields = (
+            {
+                "service_order": service_order,
+                "culprit_metric_slot": service_order.index(service) + 1
+                if service_order
+                else None,
+                "culprit_calls": {
+                    method: [
+                        {
+                            "number": call["number"],
+                            "signal": call["signal"],
+                            "status": call["status"],
+                        }
+                        for call in report["calls"]
+                        if call["service"]["name"] == service
+                    ]
+                    for method, report in reports.items()
+                },
+                "abstentions": {
+                    method: report["abstained"] for method, report in reports.items()
+                },
+                "query_counts": {
+                    method: len(report["calls"]) for method, report in reports.items()
+                },
+            }
+            if profile == "inventory"
+            else {}
+        )
         rows.append(
             {
                 "session": row["session"],
@@ -186,6 +279,7 @@ def score(predictions: list[Path], evaluator: Path, output: Path, profile: str) 
                 "culprit": service,
                 "mask_seed": seed,
                 "detected": detected is not None,
+                **inventory_fields,
                 "ranks": {
                     method: _rank(reports.get(method), service) for method in methods
                 },
@@ -250,7 +344,7 @@ def score(predictions: list[Path], evaluator: Path, output: Path, profile: str) 
                 "rescues": sum(old != 1 and new == 1 for old, new in pairs),
                 "harms": sum(old == 1 and new != 1 for old, new in pairs),
             }
-            if profile == "availability":
+            if profile != "factorial":
                 challenger = [entry["ranks"]["raw_trace"] for entry in entries]
                 summaries[group][method]["rescues_vs_challenger"] = sum(
                     old != 1 and new == 1
@@ -260,10 +354,34 @@ def score(predictions: list[Path], evaluator: Path, output: Path, profile: str) 
                     old == 1 and new != 1
                     for old, new in zip(challenger, ranks, strict=True)
                 )
+            if profile == "inventory":
+                summaries[group][method].update(
+                    {
+                        "queries": sum(
+                            entry["query_counts"].get(method, 0) for entry in entries
+                        ),
+                        "culprit_queried": sum(
+                            bool(entry["culprit_calls"].get(method))
+                            for entry in entries
+                        ),
+                        "culprit_ok": sum(
+                            any(
+                                call["status"] == "ok"
+                                for call in entry["culprit_calls"].get(method, [])
+                            )
+                            for entry in entries
+                        ),
+                        "rankings_emitted": sum(
+                            not entry["abstentions"].get(method, True)
+                            for entry in entries
+                        ),
+                    }
+                )
     write(
         output,
         {
             "profile": profile,
+            **({"rotation": rotations.pop()} if profile == "inventory" else {}),
             "mask_seeds": sorted(seed for seed in seeds if seed is not None),
             "summaries": summaries,
             "rows": rows,
@@ -279,6 +397,9 @@ if __name__ == "__main__":
     prediction.add_argument("--output", type=Path, required=True)
     prediction.add_argument("--mask-seed", type=int)
     prediction.add_argument("--profile", choices=_PROFILES, default="factorial")
+    prediction.add_argument(
+        "--rotation", type=int, choices=range(len(_EXPANDED)), default=0
+    )
     scoring = commands.add_parser("score")
     scoring.add_argument("--predictions", type=Path, required=True, action="append")
     scoring.add_argument("--evaluator", type=Path, required=True)
@@ -287,7 +408,11 @@ if __name__ == "__main__":
     arguments = parser.parse_args()
     if arguments.command == "predict":
         predict(
-            arguments.source, arguments.output, arguments.mask_seed, arguments.profile
+            arguments.source,
+            arguments.output,
+            arguments.mask_seed,
+            arguments.profile,
+            arguments.rotation,
         )
     else:
         score(

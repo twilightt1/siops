@@ -1,0 +1,19 @@
+services:
+  frontend:
+    depends_on:
+      currency:
+        condition: service_healthy
+      recommendation:
+        condition: service_healthy
+  currency:
+    container_name: !reset null
+    restart: "no"
+    ports: !reset []
+    environment:
+      OTEL_METRIC_EXPORT_INTERVAL: "5000"
+  recommendation:
+    container_name: !reset null
+    restart: "no"
+    ports: !reset []
+    environment:
+      OTEL_METRIC_EXPORT_INTERVAL: "5000"
