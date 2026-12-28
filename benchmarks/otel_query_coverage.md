@@ -79,6 +79,8 @@ fetch_asset otel-query-coverage-labels.tar.gz &&
 
 When working on a single episode, use `siops triage PROBES.jsonl TELEMETRY_BUNDLE OUTPUT --bundle-input`. This command uses the same detector and investigation pipeline as the batch benchmark.
 
+The [OpenTelemetry replay workflow](../.github/workflows/replay.yml) checks both frozen scorecards when Python code or locked dependencies change. It verifies the release asset digests and writes all predictions before downloading the labels.
+
 ## Replay the released data
 
 Alpha 7 provides separate prediction inputs and evaluator labels for the alpha 6 RCA result. The inputs contain 14 episode records and 12 investigated alert bundles at the two-failure threshold. The eight sustained episodes are the RCA scoring set.

@@ -1,0 +1,86 @@
+name: OpenTelemetry replay
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/replay.yml'
+      - 'benchmarks/*.py'
+      - 'src/**'
+      - 'pyproject.toml'
+      - 'uv.lock'
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/replay.yml'
+      - 'benchmarks/*.py'
+      - 'src/**'
+      - 'pyproject.toml'
+      - 'uv.lock'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      REPLAY_RELEASE: https://github.com/twilightt1/siops/releases/download/v0.1.0a8
+      REPLAY_DIR: ${{ runner.temp }}/siops-otel-replay
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.13.5'
+          python-version: '3.12'
+      - name: Install locked dependencies
+        run: uv sync --locked --extra lab --no-dev
+      - name: Predict from public probe recordings
+        shell: bash
+        run: |
+          mkdir "$REPLAY_DIR"
+          curl --fail --silent --show-error --location --retry 3 --max-time 60 \
+            "$REPLAY_RELEASE/otel-probe-replay-inputs.tar.gz" \
+            -o "$REPLAY_DIR/otel-probe-replay-inputs.tar.gz"
+          (
+            cd "$REPLAY_DIR"
+            sha256sum --check <<'SUMS'
+          24a37cf9a9d7b2f978464cf2ac41eb0ceaeab70a29030fb360cafee4af238780  otel-probe-replay-inputs.tar.gz
+          SUMS
+            tar -xzf otel-probe-replay-inputs.tar.gz
+            test ! -e labels
+          )
+          uv run --no-sync python benchmarks/otel_demo_e2e.py predict \
+            --profile crossover --bundle-input --source "$REPLAY_DIR/inputs" \
+            --output "$REPLAY_DIR/triage"
+          uv run --no-sync python benchmarks/otel_rca_factorial.py inventory-predict \
+            --source "$REPLAY_DIR/triage" --output "$REPLAY_DIR/predictions"
+      - name: Score and compare both frozen results
+        shell: bash
+        run: |
+          (
+            cd "$REPLAY_DIR"
+            for file in otel-query-coverage-labels.tar.gz otel-expanded-detection-results.json otel-query-coverage-results.json; do
+              curl --fail --silent --show-error --location --retry 3 --max-time 60 "$REPLAY_RELEASE/$file" -o "$file"
+            done
+            sha256sum --check <<'SUMS'
+          70acf4af196a6bcddbe2a3942885e021c647eebe0b84b204afb916936b93d4f9  otel-query-coverage-labels.tar.gz
+          adc15fe9c7f5769d472a4aaa731a481fc7060815ce82847429289cbfb4b91cca  otel-expanded-detection-results.json
+          e35176556024ba6277d22fd817c27e158424bff240c7bd778e206b3180460ef6  otel-query-coverage-results.json
+          SUMS
+            tar -xzf otel-query-coverage-labels.tar.gz
+          )
+          uv run --no-sync python benchmarks/otel_demo_e2e.py score \
+            --profile crossover --predictions "$REPLAY_DIR/triage" --evaluator "$REPLAY_DIR/labels" \
+            --output "$REPLAY_DIR/replayed-detection.json"
+          uv run --no-sync python benchmarks/otel_rca_factorial.py inventory-score \
+            --predictions "$REPLAY_DIR/predictions" --evaluator "$REPLAY_DIR/labels" \
+            --output "$REPLAY_DIR/replayed-inventory.json"
+          cmp "$REPLAY_DIR/replayed-detection.json" "$REPLAY_DIR/otel-expanded-detection-results.json"
+          cmp "$REPLAY_DIR/replayed-inventory.json" "$REPLAY_DIR/otel-query-coverage-results.json"
