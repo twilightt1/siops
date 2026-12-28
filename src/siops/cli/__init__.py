@@ -6,6 +6,7 @@ from typing import Annotated
 import typer
 
 from .agent import investigate_agent
+from .benchmark import app as benchmark_app
 from .capture import capture_otlp
 from .export import export_run
 from .inspect import inspect_bundle
@@ -15,6 +16,7 @@ from .triage import triage_capture, watch_capture
 from .verify import verify_run
 
 app = typer.Typer()
+app.add_typer(benchmark_app, name="benchmark")
 app.command("inspect")(inspect_bundle)
 app.command("investigate")(investigate_bundle)
 app.command("agent")(investigate_agent)

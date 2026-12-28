@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a16
+
+- Added `siops benchmark predict` to replay label-free Incident Bundles under shared telemetry conditions with deterministic agent and snapshot RCA modes.
+- Added `siops benchmark score` to report ranking, abstention, read cost, latency, and paired outcomes using a separate label file.
+
 ## 0.1.0a15
 
 - Added `--prioritize-service` to `siops triage` and `siops watch`. Each investigation resolves the hints using its captured service inventory and retains the configured query budget.

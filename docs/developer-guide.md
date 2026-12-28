@@ -41,3 +41,43 @@ uv run --locked --extra lab python examples/custom_ranker.py "$sample_dir/sample
 The sample returns `ranked` with `inventory` first and names `downstream-example` as the ranker.
 
 Run the [local checks](../README.md#development-checks) after making a change. For benchmarks, write predictions before loading labels and keep raw telemetry, model output, and evidence artifacts outside version control.
+
+
+## Benchmark replay
+
+Use `BenchmarkManifest` from `siops.benchmark` and `predict_benchmark` from
+`siops.benchmark_replay` to replay Incident Bundles with installed lab
+dependencies. Use `PredictionLedger`, `BenchmarkLabels`, and
+`score_benchmark` from `siops.benchmark` to evaluate saved predictions.
+
+A manifest declares cases, conditions and arms. Case IDs, condition names and
+arm names use lowercase ASCII letters, digits, periods, underscores or hyphens
+and begin with a letter or digit. Each case ID matches its bundle directory and
+its Incident Bundle manifest ID. Use optional timezone-aware `incident_at` and
+`reference_end` per case to override the default midpoint. The global
+`window_seconds` caps the reference and incident windows at the available
+bounds. Replay uses the bundle's event timestamps, including span start for
+traces.
+
+Each condition can combine `mask_percent` and `seeds` with a `drop` list of
+whole signals such as `["logs", "traces"]`. Each arm sees the same mask for a
+given case, condition and seed. Agent arms accept an ordered `priorities` list
+of unambiguous service names or full service identities, plus the deterministic
+`policy` and optional `preserve_metric_attributes`. Snapshot arms support
+`robust` and `isolation-forest` detectors and the `anomaly`, `temporal`, and
+`graph` rankers.
+
+The ledger embeds the effective manifest, SIOps version, SHA-256 fingerprints
+for the bundle inputs, and a report for every case, condition, seed and arm.
+The raw query response for an agent call is under
+`evidence/<case>/<condition>/<seed>/<arm>/<artifact_id>.json`.
+Read cost excludes the shared inventory and records telemetry read even if
+the agent's deadline elapses before using the result. Include the environment
+and dependencies separately when comparing replay time.
+
+The scorer requires one label entry per case. `services` lists accepted full
+service identities, including namespace and environment where present.
+Reciprocal rank uses the highest-ranked accepted identity and assigns zero
+when no accepted identity is ranked. Pair counts use matching case and seed
+within each condition. A case can appear in both transition lists if different
+seeds produce different outcomes.

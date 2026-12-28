@@ -69,7 +69,7 @@ jobs:
           assert {"src/siops/cli/export.py", "src/siops/cli/verify.py"} <= files
           with ZipFile(wheel) as archive:
               files = set(archive.namelist())
-          assert {"siops/cli/export.py", "siops/cli/verify.py", "siops/py.typed"} <= files
+          assert {"siops/cli/benchmark.py", "siops/cli/export.py", "siops/cli/verify.py", "siops/py.typed"} <= files
           assert all(name.startswith("siops/") or Path(name).parts[0].endswith(".dist-info")
                      for name in files)
           PY
@@ -89,6 +89,16 @@ jobs:
           jq -e '[.calls[].service.name] == ["inventory", "checkout"] and .candidates[0].service.name == "inventory"' "$sample_dir/prioritized.json"
           "${wheel_run[@]}" siops agent "$sample_dir/sample" --policy trace-challenger --preserve-metric-attributes --evidence-dir "$sample_dir/trace" > "$sample_dir/trace.json"
           jq -e '.candidates[0].service.name == "inventory" and (.calls | length) == 5 and .calls[-1].signal == "traces"' "$sample_dir/trace.json"
+          mkdir "$sample_dir/bundles"
+          cp -R "$sample_dir/sample" "$sample_dir/bundles/quickstart-001"
+          cat > "$sample_dir/benchmark.json" <<'JSON'
+          {"cases":[{"id":"quickstart-001"}],"conditions":[{"name":"full"}],
+           "arms":[{"name":"fixed","mode":"agent"},{"name":"graph","mode":"snapshot","ranker":"graph"}]}
+          JSON
+          "${wheel_run[@]}" siops benchmark predict "$sample_dir/benchmark.json" "$sample_dir/bundles" "$sample_dir/benchmark"
+          printf '%s\n' '{"cases":[{"id":"quickstart-001","services":[{"name":"inventory"}]}]}' > "$sample_dir/labels.json"
+          "${wheel_run[@]}" siops benchmark score "$sample_dir/benchmark/predictions.json" "$sample_dir/labels.json" > "$sample_dir/scores.json"
+          jq -e '(.summaries | length) == 2 and all(.summaries[]; .top1 == 1 and .queries == 5)' "$sample_dir/scores.json"
           touch "$sample_dir/probes.jsonl"
           "${wheel_run[@]}" siops watch "$sample_dir/probes.jsonl" "$sample_dir" "$sample_dir/watch" --idle-timeout 0.1
           jq -e '.entries == []' "$sample_dir/watch/triage.json"

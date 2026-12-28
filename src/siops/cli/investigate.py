@@ -1,23 +1,13 @@
 """Run offline RCA against an Incident Bundle."""
 
-from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
 
 import typer
 
+from siops.rca.engine import DetectorChoice, RankerChoice, make_engine
+
 from ._windows import incident_windows
-
-
-class DetectorChoice(StrEnum):
-    ROBUST = "robust"
-    ISOLATION_FOREST = "isolation-forest"
-
-
-class RankerChoice(StrEnum):
-    ANOMALY = "anomaly"
-    GRAPH = "graph"
-    TEMPORAL = "temporal"
 
 
 def investigate_bundle(
@@ -37,15 +27,6 @@ def investigate_bundle(
 ) -> None:
     """Rank possible root causes from local telemetry and emit JSON evidence."""
     try:
-        from siops.rca import (
-            AnomalyRanker,
-            GraphRanker,
-            IsolationForestDetector,
-            RCAEngine,
-            RobustDetector,
-            TemporalRanker,
-        )
-        from siops.rca.rankers import Ranker
         from siops.telemetry.replay import ReplayReader
     except ModuleNotFoundError as error:
         if error.name not in {"duckdb", "pyarrow"}:
@@ -66,17 +47,7 @@ def investigate_bundle(
     reference, incident = incident_windows(
         reader.incident, incident_at, reference_end=reference_end
     )
-    model = (
-        IsolationForestDetector()
-        if detector is DetectorChoice.ISOLATION_FOREST
-        else RobustDetector()
-    )
-    rankers: dict[RankerChoice, Ranker] = {
-        RankerChoice.ANOMALY: AnomalyRanker(),
-        RankerChoice.GRAPH: GraphRanker(),
-        RankerChoice.TEMPORAL: TemporalRanker(),
-    }
-    result = RCAEngine(model, rankers[ranker]).investigate(
+    result = make_engine(detector, ranker).investigate(
         reader, reference=reference, incident=incident
     )
     typer.echo(result.model_dump_json(indent=2))

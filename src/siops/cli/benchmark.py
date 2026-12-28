@@ -1,0 +1,68 @@
+"""Replay benchmark manifests and score predictions from separate labels."""
+
+from pathlib import Path
+from typing import Annotated
+
+import typer
+from pydantic import ValidationError
+
+from siops.benchmark import (
+    BenchmarkLabels,
+    BenchmarkManifest,
+    PredictionLedger,
+    score_benchmark,
+)
+
+app = typer.Typer(help="Replay and score known-incident RCA benchmarks.")
+
+
+@app.command()
+def predict(
+    manifest: Annotated[Path, typer.Argument(help="Label-free benchmark manifest.")],
+    bundles: Annotated[
+        Path, typer.Argument(help="Root containing bundles by case ID.")
+    ],
+    output: Annotated[
+        Path, typer.Argument(help="New directory for predictions and evidence.")
+    ],
+) -> None:
+    """Replay the same case and telemetry conditions for each arm."""
+    try:
+        from siops.benchmark_replay import predict_benchmark
+    except ModuleNotFoundError as error:
+        if error.name not in {"duckdb", "pyarrow"}:
+            raise
+        typer.echo(
+            "Install SIOps with the lab extra to run benchmark replay.", err=True
+        )
+        raise typer.Exit(1) from None
+    try:
+        spec = BenchmarkManifest.model_validate_json(manifest.read_bytes())
+        predict_benchmark(spec, bundles, output)
+    except ValidationError as error:
+        for problem in error.errors(
+            include_input=False, include_context=False, include_url=False
+        ):
+            location = ".".join(map(str, problem["loc"])) or "input"
+            typer.echo(f"{location}: {problem['msg']}", err=True)
+        raise typer.Exit(1) from None
+    except (OSError, ValueError) as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from None
+    typer.echo(str(output / "predictions.json"))
+
+
+@app.command()
+def score(
+    predictions: Annotated[Path, typer.Argument(help="Ledger from benchmark predict.")],
+    labels: Annotated[Path, typer.Argument(help="Evaluator-only service labels.")],
+) -> None:
+    """Emit quality, cost and paired outcomes without reading telemetry."""
+    try:
+        ledger = PredictionLedger.model_validate_json(predictions.read_bytes())
+        truth = BenchmarkLabels.model_validate_json(labels.read_bytes())
+        result = score_benchmark(ledger, truth)
+    except (OSError, ValueError) as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from None
+    typer.echo(result.model_dump_json(indent=2))

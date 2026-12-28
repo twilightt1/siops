@@ -9,7 +9,7 @@ The [research report](https://github.com/twilightt1/siops/blob/v0.1.0a8/docs/res
 From a Python 3.11 or 3.12 virtual environment, install the release wheel with the telemetry tools.
 
 ```sh
-python -m pip install 'siops[lab] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a15/siops-0.1.0a15-py3-none-any.whl'
+python -m pip install 'siops[lab] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a16/siops-0.1.0a16-py3-none-any.whl'
 siops --version
 ```
 
@@ -19,7 +19,7 @@ Download the small sample generator for this release to try the CLI from any dir
 
 ```sh
 sample_dir=$(mktemp -d)
-curl -fsSL https://raw.githubusercontent.com/twilightt1/siops/v0.1.0a15/examples/make_sample_bundle.py \
+curl -fsSL https://raw.githubusercontent.com/twilightt1/siops/v0.1.0a16/examples/make_sample_bundle.py \
   -o "$sample_dir/make_sample_bundle.py"
 python "$sample_dir/make_sample_bundle.py" "$sample_dir/sample"
 siops inspect "$sample_dir/sample" --seed 4101
@@ -115,6 +115,55 @@ uv run --extra lab --extra agent siops agent ./incident-0042 --policy coverage \
 ```
 
 The LangGraph workflow sends compact comparisons to the local model and checks every citation against stored observations. `--reasoner llm-only` uses the same observations with the detector's candidate ranking omitted. `--model-tokens` caps the model context and reported token usage. The workflow abstains when evidence or budget is insufficient.
+
+## Benchmark replay
+
+Run `siops benchmark predict` with the `lab` extra and a label-free manifest. Store
+each bundle under its opaque case ID. The following example uses the synthetic
+quickstart bundle. Set `BUNDLE_ROOT` to a directory containing that bundle as
+`quickstart-001/`, or generate it directly at that path.
+
+```json
+{
+  "cases": [{"id": "quickstart-001"}],
+  "conditions": [
+    {"name": "full"},
+    {"name": "mask30", "mask_percent": 30, "seeds": [4101, 4102]}
+  ],
+  "arms": [
+    {"name": "fixed", "mode": "agent", "policy": "fixed"},
+    {"name": "adaptive", "mode": "agent", "policy": "adaptive"},
+    {"name": "graph", "mode": "snapshot", "detector": "robust", "ranker": "graph"}
+  ],
+  "window_seconds": 60,
+  "queries": 5
+}
+```
+
+Save the manifest as `benchmark.json`. Replay writes `predictions.json` and
+the agent's query evidence to a new directory outside the bundle root.
+
+```sh
+siops benchmark predict benchmark.json "$BUNDLE_ROOT" ./benchmark-run
+```
+
+On the evaluator side, save service identities in a separate `labels.json`.
+The synthetic bundle's expected answer is `{"cases":[{"id":"quickstart-001","services":[{"name":"inventory"}]}]}`.
+
+```sh
+siops benchmark score ./benchmark-run/predictions.json labels.json > scores.json
+```
+
+The scorer needs only SIOps and the two JSON files. It reports Top-1 and MRR
+from raw rankings, coverage and operational Top-1 after abstention, query
+counts and statuses, records read, median replay time, and paired Top-1
+transitions within each condition. `queries` and `timeout_seconds` apply to
+agent arms. Snapshot arms read two metric windows per service and one trace
+window through the offline RCA engine, with read limits. Use measured query
+costs when comparing snapshot and agent arms.
+
+See the [benchmark SDK notes](docs/developer-guide.md#benchmark-replay) for
+manifest fields and artifact layout.
 
 ## Capture OpenTelemetry
 

@@ -1,6 +1,7 @@
 """Offline RCA orchestration through the shared telemetry contract."""
 
 from datetime import datetime
+from enum import StrEnum
 from typing import Literal
 
 from siops.telemetry import (
@@ -13,8 +14,47 @@ from siops.telemetry import (
 )
 from siops.telemetry.models import TelemetryModel
 
-from .detectors import Anomaly, Detector, MetricShift, RobustDetector
-from .rankers import AnomalyRanker, Dependency, Ranker, build_dependencies, service_key
+from .detectors import (
+    Anomaly,
+    Detector,
+    IsolationForestDetector,
+    MetricShift,
+    RobustDetector,
+)
+from .rankers import (
+    AnomalyRanker,
+    Dependency,
+    GraphRanker,
+    Ranker,
+    TemporalRanker,
+    build_dependencies,
+    service_key,
+)
+
+
+class DetectorChoice(StrEnum):
+    ROBUST = "robust"
+    ISOLATION_FOREST = "isolation-forest"
+
+
+class RankerChoice(StrEnum):
+    ANOMALY = "anomaly"
+    GRAPH = "graph"
+    TEMPORAL = "temporal"
+
+
+def make_engine(detector: DetectorChoice, ranker: RankerChoice) -> "RCAEngine":
+    model = (
+        IsolationForestDetector()
+        if detector is DetectorChoice.ISOLATION_FOREST
+        else RobustDetector()
+    )
+    rankers: dict[RankerChoice, type[Ranker]] = {
+        RankerChoice.ANOMALY: AnomalyRanker,
+        RankerChoice.GRAPH: GraphRanker,
+        RankerChoice.TEMPORAL: TemporalRanker,
+    }
+    return RCAEngine(model, rankers[ranker]())
 
 
 class Candidate(TelemetryModel):
