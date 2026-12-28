@@ -32,6 +32,7 @@ _EXPANDED = (
     "product-catalog",
     "recommendation",
 )
+_INVENTORY_MASKS = (4101, 4102, 4103, 4104, 4105)
 
 
 def predict(
@@ -215,6 +216,8 @@ def score(predictions: list[Path], evaluator: Path, output: Path, profile: str) 
         streams.extend((seed, row) for row in series)
     if profile == "inventory" and len(rotations) != 1:
         raise ValueError("score each service order separately")
+    rotation = next(iter(rotations), 0)
+    service_order = _EXPANDED[rotation:] + _EXPANDED[:rotation]
     if None in seeds and len(seeds) > 1:
         raise ValueError("score full and masked telemetry separately")
     for seed, row in streams:
@@ -239,17 +242,16 @@ def score(predictions: list[Path], evaluator: Path, output: Path, profile: str) 
         if reports and reports.keys() != methods.keys():
             raise ValueError("prediction does not contain all required policy reports")
         fallback_calls = reports.get("trace_fallback", {}).get("calls", [])
-        service_order = (
-            detected["service_order"]
-            if detected and reports and profile == "inventory"
-            else None
-        )
+        if (
+            profile == "inventory"
+            and reports
+            and tuple(detected["service_order"]) != service_order
+        ):
+            raise ValueError("prediction order differs from the frozen rotation")
         inventory_fields = (
             {
                 "service_order": service_order,
-                "culprit_metric_slot": service_order.index(service) + 1
-                if service_order
-                else None,
+                "culprit_metric_slot": service_order.index(service) + 1,
                 "culprit_calls": {
                     method: [
                         {
@@ -330,10 +332,23 @@ def score(predictions: list[Path], evaluator: Path, output: Path, profile: str) 
     if sorted(map(len, groups.values())) != [4 * len(seeds)] * 2:
         raise ValueError("expected four sustained injections per service")
     groups["all"] = rows
+    write(
+        output,
+        {
+            "profile": profile,
+            **({"rotation": rotation} if profile == "inventory" else {}),
+            "mask_seeds": sorted(seed for seed in seeds if seed is not None),
+            "summaries": _summarize(groups, profile),
+            "rows": rows,
+        },
+    )
+
+
+def _summarize(groups, profile: str):
     summaries = {}
     for group, entries in groups.items():
         summaries[group] = {}
-        for method in methods:
+        for method in _PROFILES[profile]:
             ranks = [entry["ranks"][method] for entry in entries]
             baseline = [entry["ranks"]["raw_fixed"] for entry in entries]
             pairs = list(zip(baseline, ranks, strict=True))
@@ -377,16 +392,57 @@ def score(predictions: list[Path], evaluator: Path, output: Path, profile: str) 
                         ),
                     }
                 )
-    write(
-        output,
-        {
-            "profile": profile,
-            **({"rotation": rotations.pop()} if profile == "inventory" else {}),
-            "mask_seeds": sorted(seed for seed in seeds if seed is not None),
-            "summaries": summaries,
-            "rows": rows,
-        },
-    )
+    return summaries
+
+
+def inventory_study(source: Path, evaluator: Path, output: Path) -> None:
+    output.mkdir()
+    plan = {}
+    for rotation in range(len(_EXPANDED)):
+        root = output / f"rotation-{rotation}"
+        root.mkdir()
+        for condition, seeds in (("full", (None,)), ("masked", _INVENTORY_MASKS)):
+            paths = []
+            for seed in seeds:
+                destination = root / (str(seed) if seed is not None else "full")
+                predict(source, destination, seed, "inventory", rotation)
+                paths.append(destination / "predictions.json")
+            plan.setdefault(condition, []).append((paths, root / f"{condition}.json"))
+
+    results = {}
+    for condition, rounds in plan.items():
+        scores = []
+        rows = []
+        for paths, scored_path in rounds:
+            score(paths, evaluator, scored_path, "inventory")
+            scored = read(scored_path)
+            scores.append(scored)
+            rows.extend(scored["rows"])
+        groups = {
+            "all": rows,
+            "culprit_in_first_four": [
+                row for row in rows if row["culprit_metric_slot"] <= 4
+            ],
+            "culprit_is_fifth": [
+                row for row in rows if row["culprit_metric_slot"] == 5
+            ],
+            "culprit_is_sixth": [
+                row for row in rows if row["culprit_metric_slot"] == 6
+            ],
+        }
+        native_count = len(scores[0]["rows"])
+        if [len(entries) for entries in groups.values()] != [
+            6 * native_count,
+            4 * native_count,
+            native_count,
+            native_count,
+        ]:
+            raise ValueError("rotations did not balance the culprit positions")
+        results[condition] = {
+            "rotations": scores,
+            "summaries": _summarize(groups, "inventory"),
+        }
+    write(output / "results.json", {"profile": "inventory", "conditions": results})
 
 
 if __name__ == "__main__":
@@ -405,6 +461,10 @@ if __name__ == "__main__":
     scoring.add_argument("--evaluator", type=Path, required=True)
     scoring.add_argument("--output", type=Path, required=True)
     scoring.add_argument("--profile", choices=_PROFILES, default="factorial")
+    study = commands.add_parser("inventory-study")
+    study.add_argument("--source", type=Path, required=True)
+    study.add_argument("--evaluator", type=Path, required=True)
+    study.add_argument("--output", type=Path, required=True)
     arguments = parser.parse_args()
     if arguments.command == "predict":
         predict(
@@ -414,10 +474,12 @@ if __name__ == "__main__":
             arguments.profile,
             arguments.rotation,
         )
-    else:
+    elif arguments.command == "score":
         score(
             arguments.predictions,
             arguments.evaluator,
             arguments.output,
             arguments.profile,
         )
+    else:
+        inventory_study(arguments.source, arguments.evaluator, arguments.output)

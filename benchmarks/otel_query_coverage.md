@@ -13,12 +13,9 @@ The four-service [OpenTelemetry comparison](otel_trace_fallback.md) covered the 
 
 ```sh
 bash examples/otel-demo/validate.sh "$DEMO_CHECKOUT" "$NEW_OUTPUT" expanded
-uv run --locked --extra lab python benchmarks/otel_rca_factorial.py predict \
-  --profile inventory --rotation 0 --source "$NEW_OUTPUT/predictions" \
-  --output "$NEW_OUTPUT/inventory-native"
-uv run --locked --extra lab python benchmarks/otel_rca_factorial.py score \
-  --profile inventory --predictions "$NEW_OUTPUT/inventory-native/predictions.json" \
-  --evaluator "$NEW_OUTPUT" --output "$NEW_OUTPUT/inventory-native-results.json"
+uv run --locked --extra lab python benchmarks/otel_rca_factorial.py inventory-study \
+  --source "$NEW_OUTPUT/predictions" --evaluator "$NEW_OUTPUT" \
+  --output "$NEW_OUTPUT/inventory"
 ```
 
-For masked evaluation run prediction once per seed for each rotation and pass the five ledgers for that rotation to scoring. Use a distinct prediction directory with an existing parent each time. Rotation 0 uses the native service order.
+The runner writes all prediction ledgers before reading the evaluator labels. It scores each rotation separately and writes the pooled sensitivity table in `inventory/results.json`. Rotation 0 uses the native service order.
