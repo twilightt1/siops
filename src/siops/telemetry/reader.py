@@ -23,6 +23,7 @@ class Availability(StrEnum):
 
 
 Record = TypeVar("Record", MetricPoint, LogRecord, TraceSpan, ServiceId)
+LogSubstring = Annotated[str, Field(min_length=1)]
 
 
 class QueryResult(TelemetryModel, Generic[Record]):
@@ -60,7 +61,7 @@ class MetricQuery(_WindowQuery):
 
 
 class LogQuery(_WindowQuery):
-    contains: Annotated[str, Field(min_length=1)] | None = None
+    contains: LogSubstring | None = None
 
 
 class TraceQuery(_WindowQuery):

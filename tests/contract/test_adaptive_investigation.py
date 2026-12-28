@@ -35,7 +35,7 @@ ORDERS = ServiceId(name="orders")
 UI = ServiceId(name="ui")
 
 
-def _bundle(tmp_path: Path) -> ReplayReader:
+def _bundle(tmp_path: Path, *, log_body: str = "error placing order") -> ReplayReader:
     metrics = [
         MetricPoint(
             service=service,
@@ -53,7 +53,7 @@ def _bundle(tmp_path: Path) -> ReplayReader:
             service=ORDERS,
             source="fixture",
             timestamp=MIDDLE,
-            body="error placing order",
+            body=log_body,
         )
         for _ in range(4)
     ]
@@ -189,6 +189,45 @@ def test_agent_score_margin_changes_only_abstention(tmp_path: Path) -> None:
     assert [c["evidence"] for c in before["calls"]] == [
         c["evidence"] for c in after["calls"]
     ]
+
+
+@pytest.mark.parametrize(
+    ("flags", "substring", "status"),
+    [
+        ([], "error", "empty"),
+        (["--log-contains", "timed out"], "timed out", "ok"),
+        (["--all-logs"], None, "ok"),
+    ],
+)
+def test_agent_log_filter_is_audited_and_keeps_the_same_query_budget(
+    tmp_path: Path, flags: list[str], substring: str | None, status: str
+) -> None:
+    _bundle(tmp_path, log_body="reservation timed out")
+    evidence = tmp_path / "artifacts"
+    run = CliRunner().invoke(
+        app,
+        [
+            "agent",
+            str(tmp_path / "ob-agent"),
+            "--policy",
+            "adaptive",
+            "--evidence-dir",
+            str(evidence),
+            "--queries",
+            "2",
+            *flags,
+        ],
+    )
+    assert run.exit_code == 0, run.output
+    report = json.loads(run.stdout)
+    assert report["log_contains"] == substring
+    metrics, logs = report["calls"]
+    assert metrics["signal"] == "metrics"
+    assert logs["signal"] == "logs" and logs["status"] == status
+    artifact = json.loads(
+        (evidence / f"{logs['evidence']['artifact_id']}.json").read_text()
+    )
+    assert artifact["query"]["contains"] == substring
 
 
 def test_agent_cli_defaults_to_fixed_and_persists_artifacts(tmp_path: Path) -> None:

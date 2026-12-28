@@ -12,6 +12,7 @@ from siops.alerts import ProbeOutcome
 from siops.triage import TriageSession, triage_probes
 from siops.watch import WatchEvent, watch_probes
 
+from ._log_options import AllLogsOption, LogContainsOption, resolve_log_contains
 from ._priorities import PriorityOption, parse_service_priorities
 
 
@@ -50,8 +51,11 @@ def triage_capture(
     min_score_margin: Annotated[
         float, typer.Option(min=0, help="Abstain below this deterministic score gap.")
     ] = 0.0,
+    log_contains: LogContainsOption = None,
+    all_logs: AllLogsOption = False,
 ) -> None:
     """Detect probe failure episodes and capture and investigate their telemetry."""
+    selected_log_contains = resolve_log_contains(log_contains, all_logs)
     try:
         result = triage_probes(
             _read_probes(probes),
@@ -70,6 +74,7 @@ def triage_capture(
                 preserve_metric_attributes=preserve_metric_attributes,
                 explore_services=explore_services,
                 min_score_margin=min_score_margin,
+                log_contains=selected_log_contains,
             ),
         )
     except ModuleNotFoundError as error:
@@ -107,8 +112,11 @@ def watch_capture(
     min_score_margin: Annotated[
         float, typer.Option(min=0, help="Abstain below this deterministic score gap.")
     ] = 0.0,
+    log_contains: LogContainsOption = None,
+    all_logs: AllLogsOption = False,
 ) -> None:
     """Follow appended probe outcomes and emit alert and investigation events."""
+    selected_log_contains = resolve_log_contains(log_contains, all_logs)
     try:
 
         def emit(event: WatchEvent) -> None:
@@ -131,6 +139,7 @@ def watch_capture(
                     preserve_metric_attributes=preserve_metric_attributes,
                     explore_services=explore_services,
                     min_score_margin=min_score_margin,
+                    log_contains=selected_log_contains,
                 ),
             ),
             emit=emit,

@@ -9,7 +9,7 @@ The [research report](https://github.com/twilightt1/siops/blob/v0.1.0a8/docs/res
 From a Python 3.11 or 3.12 virtual environment, install the release wheel with the telemetry tools.
 
 ```sh
-python -m pip install 'siops[lab] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a25/siops-0.1.0a25-py3-none-any.whl'
+python -m pip install 'siops[lab] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a26/siops-0.1.0a26-py3-none-any.whl'
 siops --version
 ```
 
@@ -19,7 +19,7 @@ Download the small sample generator for this release to try the CLI from any dir
 
 ```sh
 sample_dir=$(mktemp -d)
-curl -fsSL https://raw.githubusercontent.com/twilightt1/siops/v0.1.0a25/examples/make_sample_bundle.py \
+curl -fsSL https://raw.githubusercontent.com/twilightt1/siops/v0.1.0a26/examples/make_sample_bundle.py \
   -o "$sample_dir/make_sample_bundle.py"
 python "$sample_dir/make_sample_bundle.py" "$sample_dir/sample"
 siops inspect "$sample_dir/sample" --seed 4101
@@ -117,6 +117,12 @@ uv run --extra lab --extra agent siops agent ./incident-0042 --policy coverage \
 ```
 
 The LangGraph workflow sends compact comparisons to the local model and checks every citation against stored observations. `--reasoner llm-only` uses the same observations with the detector's candidate ranking omitted. `--model-tokens` caps the model context and reported token usage. The workflow abstains when evidence or budget is insufficient.
+
+If your logs use different markers, pass `--log-contains 'timeout'` to
+`agent`, `triage`, or `watch`. The substring is literal and case-sensitive.
+Use `--all-logs` to score increases in log volume without a body filter. Both
+options keep the same query budget. Truncated log matches do not update the
+score. The default substring is `error`.
 
 ## Benchmark replay
 

@@ -17,7 +17,7 @@ from siops.telemetry import Availability, ServiceId, Signal, TimeWindow, TraceSp
 from siops.telemetry.models import NonEmptyText, TelemetryModel
 
 from .evidence import EvidenceRef, EvidenceStore
-from .investigation import InvestigationReport
+from .investigation import DEFAULT_LOG_CONTAINS, InvestigationReport
 
 
 class ReasoningMode(StrEnum):
@@ -230,9 +230,14 @@ def _compact(
     return {"before": stats(scoped(reference)), "during": stats(scoped(incident))}
 
 
+_DEFAULT_LOG_DESCRIPTION = "Log rows count matches for error."
+_CONFIGURED_LOG_DESCRIPTION = (
+    "Log rows count events matching the configured query. Unfiltered counts "
+    "measure log volume and do not imply error severity."
+)
 _SYSTEM = (
     "Choose the most plausible root service using only the provided observations. "
-    "Each metric is [sample count, median]. Log rows count matches for error. "
+    f"Each metric is [sample count, median]. {_DEFAULT_LOG_DESCRIPTION} "
     "A truncated batch can be incomplete. Causal certainty is not implied by a change. "
     "Return JSON with candidate (a service ID or null) and evidence (IDs for that service only). "
     "Return null with an empty evidence list when observations do not support a choice."
@@ -244,6 +249,7 @@ class PreparedEvidence:
     prompt: str
     citations: dict[str, tuple[ServiceId, EvidenceRef]]
     services: dict[str, ServiceId]
+    system: str = _SYSTEM
 
 
 def prepare_evidence(
@@ -326,6 +332,9 @@ def prepare_evidence(
         json.dumps(payload, separators=(",", ":"), ensure_ascii=False),
         citations,
         services,
+        _SYSTEM
+        if report.log_contains == DEFAULT_LOG_CONTAINS
+        else _SYSTEM.replace(_DEFAULT_LOG_DESCRIPTION, _CONFIGURED_LOG_DESCRIPTION),
     )
 
 
@@ -340,7 +349,9 @@ def conclude(
 ) -> ReasonedConclusion:
     if not prepared.citations:
         return ReasonedConclusion(mode=mode, outcome="insufficient_evidence")
-    prompt_upper_bound = len(_SYSTEM.encode()) + len(prepared.prompt.encode()) + 512
+    prompt_upper_bound = (
+        len(prepared.system.encode()) + len(prepared.prompt.encode()) + 512
+    )
     if (
         timeout <= 0
         or output_tokens <= 0
@@ -349,7 +360,7 @@ def conclude(
         return ReasonedConclusion(mode=mode, outcome="model_budget_exhausted")
     try:
         reply = model.complete(
-            _SYSTEM,
+            prepared.system,
             prepared.prompt,
             context_tokens=max_tokens,
             output_tokens=output_tokens,

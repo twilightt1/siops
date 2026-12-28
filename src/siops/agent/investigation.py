@@ -21,9 +21,12 @@ from siops.telemetry import (
     TraceSpan,
 )
 from siops.telemetry.models import TelemetryModel
+from siops.telemetry.reader import LogSubstring
 
 from .evidence import EvidenceRef
 from .tools import InvestigationTools, ToolBudgetExhausted, ToolCall, ToolExecutionError
+
+DEFAULT_LOG_CONTAINS = "error"
 
 
 class Policy(StrEnum):
@@ -63,6 +66,7 @@ class InvestigationReport(TelemetryModel):
     model_tokens: int = 0
     explore_services: Annotated[int, Field(strict=True, ge=0)] = 0
     min_score_margin: Annotated[float, Field(ge=0)] = 0.0
+    log_contains: LogSubstring | None = DEFAULT_LOG_CONTAINS
     reference: TimeWindow | None = None
     incident: TimeWindow | None = None
 
@@ -123,6 +127,7 @@ class Investigator:
         preserve_metric_attributes: bool = False,
         explore_services: int | None = None,
         min_score_margin: float = 0.0,
+        log_contains: str | None = DEFAULT_LOG_CONTAINS,
     ) -> None:
         if record_limit < 1:
             raise ValueError("record limit must be positive")
@@ -133,6 +138,9 @@ class Investigator:
         if not isfinite(min_score_margin) or min_score_margin < 0:
             raise ValueError("min_score_margin must be finite and nonnegative")
         self.min_score_margin = min_score_margin
+        if log_contains == "":
+            raise ValueError("log_contains must be a nonempty substring or None")
+        self.log_contains = log_contains
         self.record_limit = record_limit
         self._detector = RobustDetector(preserve_attributes=preserve_metric_attributes)
         self._raw_detector = RobustDetector()
@@ -226,6 +234,7 @@ class Investigator:
             calls=tools.calls,
             explore_services=exploration,
             min_score_margin=self.min_score_margin,
+            log_contains=self.log_contains,
             reference=reference,
             incident=incident,
         )
@@ -313,7 +322,7 @@ class Investigator:
                 LogQuery(
                     window=window,
                     service=task.service,
-                    contains="error",
+                    contains=self.log_contains,
                     limit=self.record_limit,
                 )
             )

@@ -87,6 +87,8 @@ jobs:
           jq -e '.reference.start == "2026-01-01T00:00:18Z" and .reference.end == "2026-01-01T00:00:48Z" and .incident.start == "2026-01-01T00:01:05Z" and .calls[-1].window.end == .incident.end and (.calls | length) == 5 and .candidates[0].service.name == "inventory"' "$sample_dir/earlier-reference.json"
           "${wheel_run[@]}" siops agent "$sample_dir/sample" --prioritize-service inventory --prioritize-service checkout --queries 2 --evidence-dir "$sample_dir/prioritized" > "$sample_dir/prioritized.json"
           jq -e '[.calls[].service.name] == ["inventory", "checkout"] and .candidates[0].service.name == "inventory"' "$sample_dir/prioritized.json"
+          "${wheel_run[@]}" siops agent "$sample_dir/sample" --policy adaptive --all-logs --queries 3 --evidence-dir "$sample_dir/all-logs" > "$sample_dir/all-logs.json"
+          jq -e 'has("log_contains") and .log_contains == null and any(.calls[]; .signal == "logs")' "$sample_dir/all-logs.json"
           "${wheel_run[@]}" siops agent "$sample_dir/sample" --policy adaptive --explore-services 2 --queries 3 --evidence-dir "$sample_dir/explore" > "$sample_dir/explore.json"
           jq -e '.explore_services == 2 and [.calls[0:2][].signal] == ["metrics", "metrics"] and ([.calls[0:2][].service] | unique | length) == 2 and .calls[2].service.name == "inventory"' "$sample_dir/explore.json"
           "${wheel_run[@]}" siops agent "$sample_dir/sample" --policy trace-challenger --preserve-metric-attributes --evidence-dir "$sample_dir/trace" > "$sample_dir/trace.json"

@@ -9,12 +9,13 @@ from typing import Annotated, Literal, Self
 
 from pydantic import Field, StringConstraints, model_validator
 
-from siops.agent.investigation import InvestigationReport, Policy
+from siops.agent.investigation import DEFAULT_LOG_CONTAINS, InvestigationReport, Policy
 from siops.agent.priorities import ServiceSelection
 from siops.agent.reasoning import OllamaModelIdentity, ReasonedConclusion, ReasoningMode
 from siops.rca.engine import DetectorChoice, Investigation, RankerChoice
 from siops.telemetry import Availability, ServiceId, Signal
 from siops.telemetry.models import NonEmptyText, TelemetryModel, UtcTimestamp
+from siops.telemetry.reader import LogSubstring
 
 Identifier = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9._-]{0,127}$")]
 Count = Annotated[int, Field(strict=True, ge=0)]
@@ -66,6 +67,7 @@ class AgentArm(TelemetryModel):
     preserve_metric_attributes: bool = False
     explore_services: Count | None = None
     min_score_margin: Annotated[float, Field(ge=0)] = 0.0
+    log_contains: LogSubstring | None = DEFAULT_LOG_CONTAINS
     reasoner: BenchmarkReasoner | None = None
 
     @model_validator(mode="after")
@@ -253,6 +255,7 @@ class PredictionLedger(TelemetryModel):
                     not isinstance(row.report, InvestigationReport)
                     or row.report.policy != arm.policy
                     or row.report.min_score_margin != arm.min_score_margin
+                    or row.report.log_contains != arm.log_contains
                     or row.cost.queries > self.manifest.queries
                 ):
                     raise ValueError(f"invalid agent report for {key}")

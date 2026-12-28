@@ -269,6 +269,7 @@ def test_model_benchmark_scores_the_grounded_conclusion_and_pins_its_source(
             {
                 "name": "llm-only",
                 "mode": "agent",
+                "log_contains": None,
                 "reasoner": {"mode": "llm-only", "model": "fixture"},
             },
             {
@@ -331,6 +332,7 @@ def test_model_benchmark_scores_the_grounded_conclusion_and_pins_its_source(
         for arm in ("llm-only", "hybrid")
     }
     fixed, rejected_claim, hybrid = ledger["predictions"]
+    assert rejected_claim["report"]["log_contains"] is None
     assert hybrid["report"]["explore_services"] == 2
     same_artifacts = [call["evidence"] for call in fixed["report"]["calls"]]
     assert same_artifacts == [

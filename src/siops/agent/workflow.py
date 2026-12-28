@@ -11,7 +11,12 @@ from siops.telemetry import ServiceId, TimeWindow
 from siops.telemetry.models import TelemetryModel
 
 from .evidence import EvidenceStore
-from .investigation import InvestigationReport, Investigator, Policy
+from .investigation import (
+    DEFAULT_LOG_CONTAINS,
+    InvestigationReport,
+    Investigator,
+    Policy,
+)
 from .reasoning import (
     ReasonedConclusion,
     ReasoningMode,
@@ -43,6 +48,7 @@ class InvestigationWorkflow:
         policy: Policy = Policy.FIXED,
         preserve_metric_attributes: bool = False,
         explore_services: int | None = None,
+        log_contains: str | None = DEFAULT_LOG_CONTAINS,
         max_tokens: int = 4096,
         output_tokens: int = 128,
     ) -> None:
@@ -51,6 +57,7 @@ class InvestigationWorkflow:
         self.policy = policy
         self.preserve_metric_attributes = preserve_metric_attributes
         self.explore_services = explore_services
+        self.log_contains = log_contains
         self.max_tokens = max_tokens
         self.output_tokens = output_tokens
 
@@ -69,6 +76,7 @@ class InvestigationWorkflow:
                 self.policy,
                 preserve_metric_attributes=self.preserve_metric_attributes,
                 explore_services=self.explore_services,
+                log_contains=self.log_contains,
             ).run(
                 tools,
                 services,

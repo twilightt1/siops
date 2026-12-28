@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0a26
+
+- Added configurable literal log matching or unfiltered log volume to deterministic and model-backed investigations, benchmark manifests, and live triage. Investigations record the selected filter and retain the existing default.
+
 ## 0.1.0a25
 
 - Added `siops benchmark fetch-rcaeval` to download a pinned public Parquet cohort, verify source digests, and record an evaluator-only receipt that preparation checks.

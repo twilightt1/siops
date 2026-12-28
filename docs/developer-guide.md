@@ -86,7 +86,11 @@ give two agent arms the same initial sequence of distinct service metrics
 queries when they also share priorities. Any failed, empty, or unavailable
 call counts toward the sequence and budget. The report stores the planned
 count after applying the budget and inventory caps. Inspect `calls` for the
-actual sequence if the deadline expired. Snapshot arms support
+actual sequence if the deadline expired. Set an agent arm's `log_contains`
+to a case-sensitive literal substring, or to `null` for unfiltered log
+volume. Both deterministic and model-backed arms share the same filter.
+The investigation records the configured value and the evidence artifact
+records the actual log query. Snapshot arms support
 `robust` and `isolation-forest` detectors and the `anomaly`, `temporal`, and
 `graph` rankers.
 

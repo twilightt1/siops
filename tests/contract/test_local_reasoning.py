@@ -25,6 +25,7 @@ class StubModel:
     def __init__(self, response: str, prompt_tokens: int = 50) -> None:
         self.reply = ModelReply(response, prompt_tokens, 10)
         self.prompts: list[str] = []
+        self.system_prompts: list[str] = []
 
     def complete(
         self,
@@ -37,6 +38,7 @@ class StubModel:
     ) -> ModelReply:
         assert context_tokens >= output_tokens and timeout > 0
         self.prompts.append(user)
+        self.system_prompts.append(system)
         return self.reply
 
 
@@ -105,10 +107,12 @@ def test_workflow_collects_evidence_in_the_supplied_service_order(
     tmp_path: Path,
 ) -> None:
     tools, store = _make_tools(tmp_path)
+    model = StubModel('{"candidate":"s1","evidence":["e2"]}')
     result = InvestigationWorkflow(
-        StubModel('{"candidate":"s1","evidence":["e2"]}'),
+        model,
         mode=ReasoningMode.HYBRID,
         policy=Policy.FIXED,
+        log_contains=None,
     ).run(
         tools,
         store,
@@ -118,6 +122,8 @@ def test_workflow_collects_evidence_in_the_supplied_service_order(
         priorities={SECOND: 1},
     )
     assert [call.service for call in result.investigation.calls] == [SECOND, FIRST]
+    assert result.investigation.log_contains is None
+    assert "configured query" in model.system_prompts[0]
     assert result.investigation.candidates[0].service == FIRST
 
 

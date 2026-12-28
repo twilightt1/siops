@@ -149,6 +149,7 @@ def _model_workflows(
             policy=arm.policy,
             preserve_metric_attributes=arm.preserve_metric_attributes,
             explore_services=arm.explore_services,
+            log_contains=arm.log_contains,
             max_tokens=config.max_tokens,
             output_tokens=config.output_tokens,
         )
@@ -193,6 +194,7 @@ def _investigate(
             preserve_metric_attributes=arm.preserve_metric_attributes,
             explore_services=arm.explore_services,
             min_score_margin=arm.min_score_margin,
+            log_contains=arm.log_contains,
         ).run(
             tools,
             inventory,
