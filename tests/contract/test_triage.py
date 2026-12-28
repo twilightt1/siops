@@ -4,6 +4,7 @@ import json
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
+from shutil import copytree
 from zipfile import ZipFile
 
 import pytest
@@ -256,6 +257,141 @@ def test_triage_cli_captures_label_free_window_and_replays(
     assert missing.exit_code == 1, missing.output
     assert json.loads(missing.stdout)["issues"][0]["reason"] == "missing"
     assert not artifact.exists()
+
+
+def test_prepare_triage_replays_multiple_runs_without_reusing_alert_ids(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "collector"
+    source.mkdir()
+    _write_signal(
+        source,
+        "metrics",
+        "resourceMetrics",
+        "scopeMetrics",
+        "metrics",
+        [
+            {
+                "name": "error_rate",
+                "gauge": {
+                    "dataPoints": [
+                        {"timeUnixNano": _nanos(t), "asDouble": 0.9 if t >= 6 else 0.1}
+                        for t in range(16)
+                    ]
+                },
+            }
+        ],
+    )
+    outcomes = [
+        _probe(second, 500 if 5 <= second <= 9 else 204) for second in range(14)
+    ]
+    runs = [tmp_path / "PRIVATE_RUN_A", tmp_path / "PRIVATE_RUN_B"]
+    # Different capture windows keep these two alert-0001 bundles distinct.
+    for run, width in zip(runs, (3, 4), strict=True):
+        triage_probes(outcomes, source, run, window=timedelta(seconds=width))
+        (run / "alert-0001" / "bundle" / "truth.json").write_text("PRIVATE_EVALUATOR")
+    saved = TriageRun.model_validate_json((runs[0] / "triage.json").read_bytes())
+    (first,) = saved.entries
+    assert first.investigation is not None
+    legacy = first.model_copy(
+        update={
+            "investigation": first.investigation.model_copy(
+                update={"reference": None, "incident": None}
+            )
+        }
+    )
+    pending = first.model_copy(
+        update={
+            "incident_id": "alert-0002",
+            "status": "waiting_for_window",
+            "investigation": None,
+        }
+    )
+    (runs[0] / "triage.json").write_text(
+        saved.model_copy(update={"entries": (legacy, pending)}).model_dump_json()
+    )
+
+    runner = CliRunner()
+    output = tmp_path / "benchmark"
+    command = ["benchmark", "prepare-triage"]
+    prepared = runner.invoke(app, [*command, str(output), *map(str, runs)])
+    assert prepared.exit_code == 0, prepared.output
+    spec = output / "benchmark.json"
+    manifest = json.loads(spec.read_text())
+    ids = [case["id"] for case in manifest["cases"]]
+    assert len(set(ids)) == 2 and all(ident.startswith("case-") for ident in ids)
+    assert manifest["window_seconds"] == 4
+    assert [case["incident_at"] for case in manifest["cases"]] == [
+        "2026-01-01T00:00:06Z",
+        "2026-01-01T00:00:06Z",
+    ]
+    assert (
+        "PRIVATE_RUN" not in spec.read_text() and "alert-0001" not in spec.read_text()
+    )
+    mapping = json.loads((output / "evaluator" / "case-map.json").read_text())
+    assert mapping["cases"] == [
+        {"run": index, "alert_id": "alert-0001", "id": ident}
+        for index, ident in enumerate(ids, 1)
+    ]
+    assert mapping["skipped"] == [
+        {"run": 1, "alert_id": "alert-0002", "status": "waiting_for_window"}
+    ]
+    for ident in ids:
+        bundle = output / "bundles" / ident
+        assert {path.name for path in bundle.iterdir()} == {
+            "manifest.json",
+            "metrics.parquet",
+            "services.parquet",
+        }
+        assert ReplayReader.from_bundle(bundle).incident.incident_id == ident
+    assert not (output / "evaluator" / "labels.json").exists()
+
+    result_dir = tmp_path / "replay"
+    predicted = runner.invoke(
+        app,
+        ["benchmark", "predict", str(spec), str(output / "bundles"), str(result_dir)],
+    )
+    assert predicted.exit_code == 0, predicted.output
+    ledger_path = result_dir / "predictions.json"
+    log = json.loads(ledger_path.read_text())
+    rows = [
+        row
+        for row in log["predictions"]
+        if row["condition"] == "full" and row["arm"] == "fixed"
+    ]
+    assert [row["report"]["reference"]["start"] for row in rows] == [
+        "2026-01-01T00:00:03Z",
+        "2026-01-01T00:00:02Z",
+    ]
+    assert [row["report"]["incident"]["end"] for row in rows] == [
+        "2026-01-01T00:00:09Z",
+        "2026-01-01T00:00:10Z",
+    ]
+    assert all(
+        row["report"]["candidates"][0]["service"]["name"] == "cart" for row in rows
+    )
+    labels = output / "evaluator" / "labels.json"
+    labels.write_text(
+        json.dumps(
+            {"cases": [{"id": ident, "services": [{"name": "cart"}]} for ident in ids]}
+        )
+    )
+    scored = runner.invoke(app, ["benchmark", "score", str(ledger_path), str(labels)])
+    assert scored.exit_code == 0, scored.output
+    assert json.loads(scored.stdout)["summaries"][0]["operational_top1"] == 1
+
+    reordered = tmp_path / "reordered"
+    result = runner.invoke(app, [*command, str(reordered), *map(str, reversed(runs))])
+    assert result.exit_code == 0, result.output
+    reordered_cases = json.loads((reordered / "benchmark.json").read_text())["cases"]
+    assert [case["id"] for case in reordered_cases] == list(reversed(ids))
+
+    copied = tmp_path / "copy-of-a"
+    copytree(runs[0], copied)
+    duplicate = tmp_path / "duplicate"
+    rejected = runner.invoke(app, [*command, str(duplicate), str(runs[0]), str(copied)])
+    assert rejected.exit_code == 1 and "duplicate alert bundle" in rejected.stderr
+    assert not duplicate.exists()
 
 
 def test_defers_partial_windows_and_keeps_zero_alert_control(tmp_path: Path) -> None:

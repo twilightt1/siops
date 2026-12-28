@@ -168,6 +168,25 @@ Share `benchmark.json` and `bundles/` with the prediction runner. Keep
 IDs. Pass `--case-map ./prepared/evaluator/case-map.json` to a fresh
 preparation to reuse the same inputs and IDs.
 
+### Benchmark alert captures
+
+Use completed alerts from `siops watch`, `siops triage`, or an extracted
+`siops export` archive as known-incident benchmark inputs.
+
+```sh
+siops benchmark prepare-triage ./prepared ./watch-run ./triage-run
+siops benchmark predict ./prepared/benchmark.json ./prepared/bundles ./benchmark-run
+```
+
+Preparation copies the declared bundle files, preserves the alert timestamp
+and observation window, and assigns stable case IDs from the telemetry
+content and timestamps. It rejects duplicate captures. Pending or skipped
+alerts appear in the evaluator's `case-map.json`. The manifest includes only
+completed alerts. Create your evaluator's `labels.json` using
+that map, then run `siops benchmark score`. The prepared inputs do not carry
+the previous investigations, the evaluator labels, or the original run paths.
+Keep `evaluator/` separate when sharing the manifest and bundles.
+
 ### Compare query budgets
 
 Set `queries` on each replay condition to override the manifest default for

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0a30
+
+- Added `siops benchmark prepare-triage` to turn completed watch or triage captures into benchmark inputs with stable case IDs, original alert windows, and a separate evaluator map.
+
 ## 0.1.0a29
 
 - Added seeded service-clustered telemetry masks with the same cell-count rule as the existing per-cell masks. Configure them through replay, benchmark manifests, `inspect`, or `agent`.

@@ -27,6 +27,7 @@ from siops.benchmark_rcaeval_source import (
 )
 from siops.benchmark_report import render_benchmark_report
 from siops.benchmark_selective import risk_coverage
+from siops.benchmark_triage import prepare_triage_benchmark
 
 app = typer.Typer(help="Replay and score known-incident RCA benchmarks.")
 
@@ -105,6 +106,23 @@ def prepare_rcaeval(
         typer.echo(str(error), err=True)
         raise typer.Exit(1) from None
     typer.echo(str(output / "benchmark.json"))
+
+
+@app.command("prepare-triage")
+def prepare_triage(
+    output: Annotated[Path, typer.Argument(help="New directory for benchmark inputs.")],
+    runs: Annotated[
+        list[Path],
+        typer.Argument(help="One or more saved triage or watch directories."),
+    ],
+) -> None:
+    """Prepare completed alert bundles for known-incident benchmark replay."""
+    try:
+        prepare_triage_benchmark(runs, output)
+    except (OSError, ValueError) as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from None
+    typer.echo(output / "benchmark.json")
 
 
 @app.command()

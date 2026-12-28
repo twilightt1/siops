@@ -80,6 +80,14 @@ source telemetry and injection file fingerprints against the mapping.
 Pass a case map limited to the desired source folders to replay a specific
 cohort. The public manifest exposes the known timestamp and the opaque ID.
 
+Use `prepare_triage_benchmark` from `siops.benchmark_triage` to prepare
+existing alert bundles. It returns a manifest for known-incident replay and
+records the one-based source run index and original alert ID for each case
+in the evaluator's map. Case IDs are stable across changes in input paths
+and order. Preparation reads the saved triage summary and copies the declared
+bundle files. It does not rerun alert detection or use the original rankings
+to choose a new query.
+
 Use `BenchmarkManifest` from `siops.benchmark` and `predict_benchmark` from
 `siops.benchmark_replay` to replay Incident Bundles with installed lab
 dependencies. Use `PredictionLedger`, `BenchmarkLabels`, and
