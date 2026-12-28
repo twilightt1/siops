@@ -148,6 +148,7 @@ def _model_workflows(
             mode=config.mode,
             policy=arm.policy,
             preserve_metric_attributes=arm.preserve_metric_attributes,
+            explore_services=arm.explore_services,
             max_tokens=config.max_tokens,
             output_tokens=config.output_tokens,
         )
@@ -188,7 +189,9 @@ def _investigate(
             )
             return result.investigation, result.conclusion
         report = Investigator(
-            arm.policy, preserve_metric_attributes=arm.preserve_metric_attributes
+            arm.policy,
+            preserve_metric_attributes=arm.preserve_metric_attributes,
+            explore_services=arm.explore_services,
         ).run(
             tools,
             inventory,

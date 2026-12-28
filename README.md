@@ -9,7 +9,7 @@ The [research report](https://github.com/twilightt1/siops/blob/v0.1.0a8/docs/res
 From a Python 3.11 or 3.12 virtual environment, install the release wheel with the telemetry tools.
 
 ```sh
-python -m pip install 'siops[lab] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a20/siops-0.1.0a20-py3-none-any.whl'
+python -m pip install 'siops[lab] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a21/siops-0.1.0a21-py3-none-any.whl'
 siops --version
 ```
 
@@ -19,7 +19,7 @@ Download the small sample generator for this release to try the CLI from any dir
 
 ```sh
 sample_dir=$(mktemp -d)
-curl -fsSL https://raw.githubusercontent.com/twilightt1/siops/v0.1.0a20/examples/make_sample_bundle.py \
+curl -fsSL https://raw.githubusercontent.com/twilightt1/siops/v0.1.0a21/examples/make_sample_bundle.py \
   -o "$sample_dir/make_sample_bundle.py"
 python "$sample_dir/make_sample_bundle.py" "$sample_dir/sample"
 siops inspect "$sample_dir/sample" --seed 4101
@@ -107,7 +107,9 @@ For an asymmetric observation window, pass the alert time to `siops agent --inci
 
 When a known healthy period ends before the incident, pass its end time with `--reference-end` to `siops agent` or `siops investigate`. Supply an ISO 8601 timestamp with an offset, after the bundle start and at or before the incident start. For `agent`, `--window-seconds` caps the reference window backward from this cutoff and the incident window forward from `--incident-at`. Each agent query spans both windows. Records in the gap count toward the query record limit. The ranker scores records inside the comparison windows.
 
-`--policy coverage` reserves at least four of every five queries for distinct services when enough candidates exist. For local model reasoning, install the `agent` extra and run Ollama on `127.0.0.1` with a model already installed.
+`--explore-services 4` starts with one metrics query per distinct service in priority order, up to four services. The policy then picks the remaining queries. The initial count is capped by the query budget and inventory size. Set the same count for fixed and adaptive to give both the same initial query order. Both `triage` and `watch` accept this option.
+
+`--policy coverage` uses an initial count of 80% of the query budget, rounded up, when you omit `--explore-services`. For local model reasoning, install the `agent` extra and run Ollama on `127.0.0.1` with a model already installed.
 
 ```sh
 uv run --extra lab --extra agent siops agent ./incident-0042 --policy coverage \
@@ -156,8 +158,8 @@ quickstart bundle. Set `BUNDLE_ROOT` to a directory containing that bundle as
     {"name": "mask30", "mask_percent": 30, "seeds": [4101, 4102]}
   ],
   "arms": [
-    {"name": "fixed", "mode": "agent", "policy": "fixed"},
-    {"name": "adaptive", "mode": "agent", "policy": "adaptive"},
+    {"name": "fixed", "mode": "agent", "policy": "fixed", "explore_services": 4},
+    {"name": "adaptive", "mode": "agent", "policy": "adaptive", "explore_services": 4},
     {"name": "graph", "mode": "snapshot", "detector": "robust", "ranker": "graph"}
   ],
   "window_seconds": 60,

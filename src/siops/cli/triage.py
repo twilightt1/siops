@@ -43,6 +43,10 @@ def triage_capture(
         bool, typer.Option(help="Read telemetry from a recorded Parquet bundle.")
     ] = False,
     prioritize_service: PriorityOption = None,
+    explore_services: Annotated[
+        int | None,
+        typer.Option(min=0, help="Query distinct services before policy follow-ups."),
+    ] = None,
 ) -> None:
     """Detect probe failure episodes and capture and investigate their telemetry."""
     try:
@@ -59,7 +63,9 @@ def triage_capture(
             bundle_input=bundle_input,
             prioritize_services=parse_service_priorities(prioritize_service),
             investigator=Investigator(
-                policy, preserve_metric_attributes=preserve_metric_attributes
+                policy,
+                preserve_metric_attributes=preserve_metric_attributes,
+                explore_services=explore_services,
             ),
         )
     except ModuleNotFoundError as error:
@@ -90,6 +96,10 @@ def watch_capture(
         bool, typer.Option(help="Score each set of metric attributes separately.")
     ] = False,
     prioritize_service: PriorityOption = None,
+    explore_services: Annotated[
+        int | None,
+        typer.Option(min=0, help="Query distinct services before policy follow-ups."),
+    ] = None,
 ) -> None:
     """Follow appended probe outcomes and emit alert and investigation events."""
     try:
@@ -110,7 +120,9 @@ def watch_capture(
                 timeout=timeout,
                 prioritize_services=parse_service_priorities(prioritize_service),
                 investigator=Investigator(
-                    policy, preserve_metric_attributes=preserve_metric_attributes
+                    policy,
+                    preserve_metric_attributes=preserve_metric_attributes,
+                    explore_services=explore_services,
                 ),
             ),
             emit=emit,

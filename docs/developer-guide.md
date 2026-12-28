@@ -74,7 +74,12 @@ Each condition can combine `mask_percent` and `seeds` with a `drop` list of
 whole signals such as `["logs", "traces"]`. Each arm sees the same mask for a
 given case, condition and seed. Agent arms accept an ordered `priorities` list
 of unambiguous service names or full service identities, plus the deterministic
-`policy` and optional `preserve_metric_attributes`. Snapshot arms support
+`policy` and optional `preserve_metric_attributes`. Set `explore_services` to
+give two agent arms the same initial sequence of distinct service metrics
+queries when they also share priorities. Any failed, empty, or unavailable
+call counts toward the sequence and budget. The report stores the planned
+count after applying the budget and inventory caps. Inspect `calls` for the
+actual sequence if the deadline expired. Snapshot arms support
 `robust` and `isolation-forest` detectors and the `anomaly`, `temporal`, and
 `graph` rankers.
 

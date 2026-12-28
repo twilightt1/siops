@@ -62,6 +62,7 @@ class AgentArm(TelemetryModel):
     policy: Policy = Policy.FIXED
     priorities: tuple[ServiceSelection, ...] = ()
     preserve_metric_attributes: bool = False
+    explore_services: Count | None = None
     reasoner: BenchmarkReasoner | None = None
 
 

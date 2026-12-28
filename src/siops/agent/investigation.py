@@ -4,6 +4,9 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from math import isfinite, log, log1p
+from typing import Annotated
+
+from pydantic import Field
 
 from siops.rca.detectors import RobustDetector
 from siops.rca.rankers import service_key
@@ -50,6 +53,7 @@ class InvestigationReport(TelemetryModel):
     candidates: tuple[SupportedCandidate, ...]
     calls: tuple[ToolCall, ...]
     model_tokens: int = 0
+    explore_services: Annotated[int, Field(strict=True, ge=0)] = 0
     reference: TimeWindow | None = None
     incident: TimeWindow | None = None
 
@@ -108,10 +112,14 @@ class Investigator:
         *,
         record_limit: int = 12_000,
         preserve_metric_attributes: bool = False,
+        explore_services: int | None = None,
     ) -> None:
         if record_limit < 1:
             raise ValueError("record limit must be positive")
+        if explore_services is not None and explore_services < 0:
+            raise ValueError("explore_services must be nonnegative")
         self.policy = policy
+        self.explore_services = explore_services
         self.record_limit = record_limit
         self._detector = RobustDetector(preserve_attributes=preserve_metric_attributes)
         self._raw_detector = RobustDetector()
@@ -142,23 +150,23 @@ class Investigator:
         scores: dict[ServiceId, dict[Signal, float]] = {}
         raw_scores: dict[ServiceId, float] = {}
         evidence: dict[ServiceId, list[EvidenceRef]] = {}
-        visited: set[ServiceId] = set()
-        coverage = min(len(inventory), (4 * tools.remaining_queries + 4) // 5)
+        budget = tools.remaining_queries
+        exploration = self.explore_services
+        if exploration is None:
+            exploration = (4 * budget + 4) // 5 if self.policy is Policy.COVERAGE else 0
+        exploration = min(exploration, len(inventory), budget)
         reason = StopReason.EXHAUSTED
-        for _ in range(len(tasks)):
+        for step in range(len(tasks)):
             if not tools.remaining_queries:
                 reason = StopReason.BUDGET
                 break
-            if self._uses_trace_error_evidence and tools.remaining_queries == 1:
+            if step < exploration:
+                index = 0
+            elif self._uses_trace_error_evidence and tools.remaining_queries == 1:
                 index = self._trace_followup(tasks, raw_scores, tools.calls)
-            elif self.policy is Policy.COVERAGE and len(visited) < coverage:
-                index = next(
-                    i for i, task in enumerate(tasks) if task.service not in visited
-                )
             else:
                 index = self._select(tasks, scores)
             task = tasks.pop(index)
-            visited.add(task.service)
             try:
                 observation = self._observe(tools, task, window, reference, incident)
             except ToolBudgetExhausted:
@@ -199,6 +207,7 @@ class Investigator:
             abstained=abstained,
             candidates=candidates,
             calls=tools.calls,
+            explore_services=exploration,
             reference=reference,
             incident=incident,
         )

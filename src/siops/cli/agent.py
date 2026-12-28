@@ -55,6 +55,10 @@ def investigate_agent(
         ),
     ] = None,
     prioritize_service: PriorityOption = None,
+    explore_services: Annotated[
+        int | None,
+        typer.Option(min=0, help="Query distinct services before policy follow-ups."),
+    ] = None,
 ) -> None:
     """Choose and audit telemetry queries, with optional local model reasoning."""
     try:
@@ -103,7 +107,9 @@ def investigate_agent(
     )
     if reasoner is ReasonerChoice.DETERMINISTIC:
         report = Investigator(
-            policy, preserve_metric_attributes=preserve_metric_attributes
+            policy,
+            preserve_metric_attributes=preserve_metric_attributes,
+            explore_services=explore_services,
         ).run(
             tools,
             inventory.records,
@@ -134,6 +140,7 @@ def investigate_agent(
         mode=ReasoningMode(reasoner.value),
         policy=policy,
         preserve_metric_attributes=preserve_metric_attributes,
+        explore_services=explore_services,
         max_tokens=model_tokens,
     ).run(
         tools,

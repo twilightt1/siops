@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0a21
+
+- Added a configurable initial pass over distinct services for the investigator, benchmark arms, and agent, triage, and watch commands. Fixed and adaptive arms can start with the same metrics queries before following their own policies.
+
 ## 0.1.0a20
 
 - Added `siops benchmark export-rcaeval` to join one replay arm, condition and seed to official RCAEval answers and emit matched service predictions and answer files for the upstream evaluator.

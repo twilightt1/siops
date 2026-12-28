@@ -154,6 +154,7 @@ def test_coverage_explores_four_services_before_following_up(tmp_path: Path) -> 
     result = Investigator(Policy.COVERAGE).run(
         tools, services, reference=REFERENCE, incident=INCIDENT
     )
+    assert result.explore_services == 4
     assert [call.service for call in result.calls[:4]] == services[:4]
     assert result.calls[4].service == ORDERS and result.calls[4].signal is Signal.LOGS
 

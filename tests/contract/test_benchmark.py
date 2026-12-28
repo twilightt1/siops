@@ -126,6 +126,52 @@ def test_replay_then_score_uses_separate_inputs_and_keeps_pairs(
     assert invalid.exit_code == 1 and "one entry per benchmark case" in invalid.stderr
 
 
+def test_replay_shares_exploration_prefix_before_adaptive_followup(
+    tmp_path: Path, benchmark_bundles: Path
+) -> None:
+    spec = tmp_path / "spec.json"
+    spec.write_text(
+        json.dumps(
+            {
+                "cases": [{"id": "case-001"}],
+                "conditions": [
+                    {"name": "full"},
+                    {"name": "hidden", "mask_percent": 100},
+                ],
+                "arms": [
+                    {
+                        "name": policy,
+                        "mode": "agent",
+                        "policy": policy,
+                        "explore_services": 2,
+                    }
+                    for policy in ("fixed", "adaptive")
+                ],
+                "queries": 3,
+            }
+        )
+    )
+    output = tmp_path / "predictions"
+    result = CliRunner().invoke(
+        app, ["benchmark", "predict", str(spec), str(benchmark_bundles), str(output)]
+    )
+    assert result.exit_code == 0, result.output
+    ledger = json.loads((output / "predictions.json").read_text())
+    reports = [row["report"] for row in ledger["predictions"]]
+    planned = [
+        [(call["service"]["name"], call["signal"]) for call in report["calls"]]
+        for report in reports
+    ]
+    prefix = [("checkout", "metrics"), ("inventory", "metrics")]
+    fixed = prefix + [("checkout", "logs")]
+    adaptive = prefix + [("inventory", "logs")]
+    assert planned == [fixed, adaptive, fixed, fixed]
+    assert all(report["explore_services"] == 2 for report in reports)
+    assert {call["status"] for report in reports[2:] for call in report["calls"]} == {
+        "unavailable"
+    }
+
+
 def test_reject_manifest_with_label_without_echoing_its_contents(
     tmp_path: Path,
 ) -> None:
@@ -223,6 +269,8 @@ def test_model_benchmark_scores_the_grounded_conclusion_and_pins_its_source(
             {
                 "name": "hybrid",
                 "mode": "agent",
+                "policy": "adaptive",
+                "explore_services": 2,
                 "reasoner": {"mode": "hybrid", "model": "fixture"},
             },
         ],
@@ -278,6 +326,7 @@ def test_model_benchmark_scores_the_grounded_conclusion_and_pins_its_source(
         for arm in ("llm-only", "hybrid")
     }
     fixed, rejected_claim, hybrid = ledger["predictions"]
+    assert hybrid["report"]["explore_services"] == 2
     same_artifacts = [call["evidence"] for call in fixed["report"]["calls"]]
     assert same_artifacts == [
         call["evidence"] for call in rejected_claim["report"]["calls"]

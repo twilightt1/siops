@@ -403,6 +403,8 @@ def test_alert_commands_use_priorities_from_the_captured_inventory(
             "4",
             "--queries",
             "1",
+            "--explore-services",
+            "2",
             "--prioritize-service",
             "absent",
             "--prioritize-service",
@@ -414,6 +416,7 @@ def test_alert_commands_use_priorities_from_the_captured_inventory(
     assert result.exit_code == 0, result.output
     (entry,) = TriageRun.model_validate_json((out / "triage.json").read_bytes()).entries
     assert entry.investigation is not None
+    assert entry.investigation.explore_services == 1
     (call,) = entry.investigation.calls
     assert call.service == target
     assert entry.investigation.candidates[0].service == target
@@ -435,6 +438,8 @@ def test_alert_commands_use_priorities_from_the_captured_inventory(
             str(tmp_path / "replay"),
             "--queries",
             "1",
+            "--explore-services",
+            "2",
             "--window-seconds",
             "4",
             "--prioritize-service",
@@ -442,8 +447,10 @@ def test_alert_commands_use_priorities_from_the_captured_inventory(
         ],
     )
     assert replay.exit_code == 0, replay.output
+    replayed = json.loads(replay.stdout)
+    assert replayed["explore_services"] == 1
     assert (
-        json.loads(replay.stdout)["candidates"]
+        replayed["candidates"]
         == entry.investigation.model_dump(mode="json")["candidates"]
     )
 
