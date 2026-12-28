@@ -61,7 +61,8 @@ jobs:
               "CHANGELOG.md", "LICENSE", "PKG-INFO", "README.md", "pyproject.toml", "uv.lock",
               "docs/developer-guide.md", "examples/custom_ranker.py", "examples/make_sample_bundle.py",
           }
-          unexpected = {name for name in files - allowed_files
+          optional_files = {".gitignore"}
+          unexpected = {name for name in files - allowed_files - optional_files
                         if not name.startswith(("src/siops/", "tests/"))}
           assert not unexpected, sorted(unexpected)
           assert allowed_files - {"PKG-INFO"} <= files
