@@ -50,6 +50,8 @@ class InvestigationReport(TelemetryModel):
     candidates: tuple[SupportedCandidate, ...]
     calls: tuple[ToolCall, ...]
     model_tokens: int = 0
+    reference: TimeWindow | None = None
+    incident: TimeWindow | None = None
 
 
 @dataclass(frozen=True)
@@ -197,6 +199,8 @@ class Investigator:
             abstained=abstained,
             candidates=candidates,
             calls=tools.calls,
+            reference=reference,
+            incident=incident,
         )
 
     def _select(

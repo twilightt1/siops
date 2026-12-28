@@ -1,5 +1,5 @@
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -174,10 +174,69 @@ def test_agent_cli_defaults_to_fixed_and_persists_artifacts(tmp_path: Path) -> N
     assert result.exit_code == 0, result.output
     report = json.loads(result.stdout)
     assert report["policy"] == "fixed" and len(report["calls"]) == 2
+    assert TimeWindow.model_validate(report["reference"]) == REFERENCE
+    assert TimeWindow.model_validate(report["incident"]) == INCIDENT
     assert all(
         (evidence / f"{call['evidence']['artifact_id']}.json").is_file()
         for call in report["calls"]
     )
+
+
+def test_agent_cli_uses_explicit_incident_time_to_bound_evidence(
+    tmp_path: Path,
+) -> None:
+    _bundle(tmp_path)
+    evidence = tmp_path / "cli-evidence"
+    pivot = START + timedelta(seconds=9)
+    limit = START + timedelta(seconds=19)
+    offset = timezone(timedelta(hours=7))
+    command = [
+        "agent",
+        str(tmp_path / "ob-agent"),
+        "--queries",
+        "1",
+        "--window-seconds",
+        "10",
+        "--incident-at",
+    ]
+    result = CliRunner().invoke(
+        app,
+        [
+            *command,
+            pivot.astimezone(offset).isoformat(),
+            "--evidence-dir",
+            str(evidence),
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    report = json.loads(result.stdout)
+    assert TimeWindow.model_validate(report["reference"]) == TimeWindow(
+        start=START, end=pivot
+    )
+    assert TimeWindow.model_validate(report["incident"]) == TimeWindow(
+        start=pivot, end=limit
+    )
+    (call,) = report["calls"]
+    assert report["candidates"][0]["service"]["name"] == ORDERS.name
+    artifact = json.loads(
+        (evidence / f"{call['evidence']['artifact_id']}.json").read_text()
+    )
+    window = TimeWindow(start=START, end=limit)
+    assert TimeWindow.model_validate(artifact["query"]["window"]) == window
+    assert TimeWindow.model_validate(call["window"]) == window
+
+    rejected = tmp_path / "invalid-evidence"
+    for invalid in (
+        START.isoformat(),
+        END.isoformat(),
+        pivot.replace(tzinfo=None).isoformat(),
+    ):
+        failure = CliRunner().invoke(
+            app, [*command, invalid, "--evidence-dir", str(rejected)]
+        )
+        assert failure.exit_code == 2, failure.output
+        assert "timezone-aware timestamp" in failure.output
+        assert not rejected.exists()
 
 
 def test_metric_attributes_keep_overlaid_series_distinct() -> None:

@@ -82,6 +82,8 @@ uv run --extra lab siops agent ./incident-0042 --queries 5 --evidence-dir ./run/
 
 The default fixed policy uses a preset query order. `--policy adaptive` selects each subsequent query from the evidence received so far. Both use the same evidence scoring. `--mask-seed` applies the 30% replay mask. The report links the observed candidates to saved query responses by artifact ID and records abstention, tool calls and the stop reason.
 
+For an asymmetric observation window, pass the alert time to `siops agent --incident-at` as an ISO 8601 timestamp with an offset. The CLI uses the bundle midpoint by default. `--window-seconds` caps each side of the chosen timestamp at the available telemetry bounds. The JSON report records both time windows, and the query evidence records the bounded window each call used.
+
 `--policy coverage` reserves at least four of every five queries for distinct services when enough candidates exist. For local model reasoning, install the `agent` extra and run Ollama on `127.0.0.1` with a model already installed.
 
 ```sh

@@ -1,6 +1,5 @@
 """Run a bounded offline investigation with replayable evidence."""
 
-from datetime import timedelta
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
@@ -10,7 +9,9 @@ import typer
 from siops.agent.evidence import EvidenceStore
 from siops.agent.investigation import Investigator, Policy
 from siops.agent.tools import InvestigationTools
-from siops.telemetry import Availability, TimeWindow
+from siops.telemetry import Availability
+
+from ._windows import incident_windows
 
 
 class ReasonerChoice(StrEnum):
@@ -28,6 +29,12 @@ def investigate_agent(
     queries: Annotated[int, typer.Option(min=0)] = 5,
     timeout: Annotated[float, typer.Option(min=0.01)] = 30,
     window_seconds: Annotated[int, typer.Option(min=1)] = 60,
+    incident_at: Annotated[
+        str | None,
+        typer.Option(
+            help="ISO 8601 timestamp with offset. Defaults to the bundle midpoint."
+        ),
+    ] = None,
     mask_seed: Annotated[
         int | None, typer.Option(help="Optional RFC-0001 30% mask seed.")
     ] = None,
@@ -58,6 +65,7 @@ def investigate_agent(
             "Expected an Incident Bundle with a valid public manifest.", err=True
         )
         raise typer.Exit(code=1) from None
+    reference, incident = incident_windows(reader.incident, incident_at, window_seconds)
     inventory = reader.get_services()
     if inventory.status is Availability.UNAVAILABLE:
         typer.echo("Bundle service inventory is unavailable.", err=True)
@@ -65,11 +73,6 @@ def investigate_agent(
     if mask_seed is not None:
         reader = reader.with_missing_telemetry(seed=mask_seed)
 
-    start, end = reader.incident.observation_start, reader.incident.observation_end
-    middle = start + (end - start) / 2
-    duration = timedelta(seconds=window_seconds)
-    reference = TimeWindow(start=max(start, middle - duration), end=middle)
-    incident = TimeWindow(start=middle, end=min(end, middle + duration))
     store = EvidenceStore(evidence_dir)
     tools = InvestigationTools(
         reader,

@@ -1,15 +1,12 @@
 """Run offline RCA against an Incident Bundle."""
 
-from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
 
 import typer
-from pydantic import TypeAdapter
 
-from siops.telemetry import TimeWindow
-from siops.telemetry.models import UtcTimestamp
+from ._windows import incident_windows
 
 
 class DetectorChoice(StrEnum):
@@ -60,22 +57,7 @@ def investigate_bundle(
         )
         raise typer.Exit(code=1) from None
 
-    start, end = reader.incident.observation_start, reader.incident.observation_end
-    try:
-        middle: datetime = (
-            start + (end - start) / 2
-            if incident_at is None
-            else TypeAdapter[datetime](UtcTimestamp).validate_python(incident_at)
-        )
-        reference = TimeWindow(start=start, end=middle)
-        incident = TimeWindow(start=middle, end=end)
-    except ValueError:
-        typer.echo(
-            "Incident time must have a timezone and fall inside the observation window.",
-            err=True,
-        )
-        raise typer.Exit(code=2) from None
-
+    reference, incident = incident_windows(reader.incident, incident_at)
     model = (
         IsolationForestDetector()
         if detector is DetectorChoice.ISOLATION_FOREST
