@@ -36,6 +36,49 @@ The native and rotated results measure order sensitivity on the same six-service
 
 [Per-replay ranking and acquisition results](https://github.com/twilightt1/siops/releases/download/v0.1.0a6/otel-query-coverage-results.json) · [Detection scorecard](https://github.com/twilightt1/siops/releases/download/v0.1.0a6/otel-expanded-detection-results.json)
 
+## Replay from the probe stream
+
+Alpha 8 publishes the observed HTTP probe completions and one telemetry timeline per episode. The 14 episode bundles cover the original two-stack crossover. The inputs contain status codes and timestamps, normalized metrics, and spans with remapped IDs and error indicators. The predictor derives all alerts and observation windows from the probes. It keeps spans that finish by the end of each window.
+
+From a checkout of tag `v0.1.0a8`, install the dependencies and run both prediction stages.
+
+```sh
+uv sync --locked --extra lab --python 3.12
+replay_dir=$(mktemp -d)
+release_url=https://github.com/twilightt1/siops/releases/download/v0.1.0a8
+curl -fsSL "$release_url/SHA256SUMS" -o "$replay_dir/SHA256SUMS"
+fetch_asset() {
+  curl -fsSL "$release_url/$1" -o "$replay_dir/$1" &&
+    (cd "$replay_dir" && awk -v name="$1" '$2 == name' SHA256SUMS | shasum -a 256 -c)
+}
+fetch_asset otel-probe-replay-inputs.tar.gz &&
+  tar -xzf "$replay_dir/otel-probe-replay-inputs.tar.gz" -C "$replay_dir" &&
+  uv run --locked --extra lab python benchmarks/otel_demo_e2e.py predict \
+    --profile crossover --bundle-input --source "$replay_dir/inputs" \
+    --output "$replay_dir/triage" &&
+  uv run --locked --extra lab python benchmarks/otel_rca_factorial.py inventory-predict \
+    --source "$replay_dir/triage" --output "$replay_dir/predictions"
+```
+
+Download the evaluator archive and reference outputs after predictions are written. Both scorecards use the frozen alpha 6 cohort.
+
+```sh
+fetch_asset otel-query-coverage-labels.tar.gz &&
+  fetch_asset otel-expanded-detection-results.json &&
+  fetch_asset otel-query-coverage-results.json &&
+  tar -xzf "$replay_dir/otel-query-coverage-labels.tar.gz" -C "$replay_dir" &&
+  uv run --locked --extra lab python benchmarks/otel_demo_e2e.py score \
+    --profile crossover --predictions "$replay_dir/triage" --evaluator "$replay_dir/labels" \
+    --output "$replay_dir/replayed-detection.json" &&
+  uv run --locked --extra lab python benchmarks/otel_rca_factorial.py inventory-score \
+    --predictions "$replay_dir/predictions" --evaluator "$replay_dir/labels" \
+    --output "$replay_dir/replayed-inventory.json" &&
+  cmp "$replay_dir/replayed-detection.json" "$replay_dir/otel-expanded-detection-results.json" &&
+  cmp "$replay_dir/replayed-inventory.json" "$replay_dir/otel-query-coverage-results.json"
+```
+
+When working on a single episode, use `siops triage PROBES.jsonl TELEMETRY_BUNDLE OUTPUT --bundle-input`. This command uses the same detector and investigation pipeline as the batch benchmark.
+
 ## Replay the released data
 
 Alpha 7 provides separate prediction inputs and evaluator labels for the alpha 6 RCA result. The inputs contain 14 episode records and 12 investigated alert bundles at the two-failure threshold. The eight sustained episodes are the RCA scoring set.
@@ -86,4 +129,4 @@ The runner writes all prediction ledgers before reading the evaluator labels. It
 
 Each session produced about 59 MiB of trace data in the measured run. The local reader accepts up to 64 MiB per uncompressed signal file.
 
-To export the same public fields from a fresh run of this isolated demo, use `benchmarks/export_otel_inventory_replay.py --predictions "$NEW_OUTPUT/predictions" --evaluator "$NEW_OUTPUT" --output "$NEW_OUTPUT/replay"`. Review the exported data before distributing it.
+To export the same public fields from a fresh run of this isolated demo, use `benchmarks/export_otel_inventory_replay.py --capture "$NEW_OUTPUT" --evaluator "$NEW_OUTPUT" --output "$NEW_OUTPUT/replay"`. Use `--predictions "$NEW_OUTPUT/predictions"` in place of `--capture "$NEW_OUTPUT"` for the smaller alert-window export. Review the exported data before distributing it.

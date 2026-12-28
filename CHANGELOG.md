@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a8
+
+- Published the six-service benchmark's recorded HTTP probes and normalized telemetry timelines. The offline workflow derives alerts from probes and regenerates both the detection and RCA scorecards.
+- Added `siops triage --bundle-input` for deriving incident windows from a recorded Parquet bundle. A span that finishes after the window closes stays outside the investigation.
+
 ## 0.1.0a7
 
 - Published minimized OpenTelemetry replay inputs and separate evaluator labels for the six-service benchmark.

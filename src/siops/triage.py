@@ -14,7 +14,7 @@ from siops.agent.evidence import EvidenceStore
 from siops.agent.investigation import InvestigationReport, Investigator, Policy
 from siops.agent.tools import InvestigationTools
 from siops.alerts import Alert, AlertDetector, ProbeOutcome
-from siops.telemetry import ServiceId, TimeWindow
+from siops.telemetry import Incident, ServiceId, TelemetryReader, TimeWindow
 from siops.telemetry.models import TelemetryModel
 
 
@@ -64,6 +64,7 @@ class TriageSession:
         max_queries: int = 5,
         timeout: float = 30,
         investigator: Investigator | None = None,
+        bundle_input: bool = False,
     ) -> None:
         if (
             window <= timedelta(0)
@@ -84,6 +85,7 @@ class TriageSession:
         )
         self._window = window
         self._telemetry = telemetry
+        self._bundle_input = bundle_input
         self._investigator = (
             investigator if investigator is not None else Investigator(Policy.FIXED)
         )
@@ -135,22 +137,16 @@ class TriageSession:
 
     def _investigate(self, entry: TriageEntry, destination: Path) -> TriageEntry:
         pivot = entry.alert.detected_at
-        reader = OTLPFileReader(
-            self._telemetry,
-            incident_id=entry.incident_id,
-            window=entry.window,
-            completed_spans_only=True,
-        )
-        services = reader.get_services().records
-        if not services:
-            return entry.model_copy(update={"status": "missing_telemetry"})
         with TemporaryDirectory(prefix=".incident-", dir=destination) as temporary:
             case = Path(temporary) / "incident"
             case.mkdir()
-            reader.export_bundle(case / "bundle")
+            reader, incident = self._capture(entry, case / "bundle")
+            services = reader.get_services().records
+            if not services:
+                return entry.model_copy(update={"status": "missing_telemetry"})
             tools = InvestigationTools(
                 reader,
-                reader.incident,
+                incident,
                 services,
                 EvidenceStore(case / "evidence"),
                 max_queries=self._options.max_queries,
@@ -167,6 +163,31 @@ class TriageSession:
         return entry.model_copy(
             update={"status": "investigated", "investigation": result}
         )
+
+    def _capture(
+        self, entry: TriageEntry, destination: Path
+    ) -> tuple[TelemetryReader, Incident]:
+        if self._bundle_input:
+            from siops.telemetry.bundle import export_bundle_window
+            from siops.telemetry.replay import ReplayReader
+
+            export_bundle_window(
+                self._telemetry,
+                destination,
+                incident_id=entry.incident_id,
+                window=entry.window,
+            )
+            reader = ReplayReader.from_bundle(destination)
+            return reader, reader.incident
+        live = OTLPFileReader(
+            self._telemetry,
+            incident_id=entry.incident_id,
+            window=entry.window,
+            completed_spans_only=True,
+        )
+        if live.get_services().records:
+            live.export_bundle(destination)
+        return live, live.incident
 
     def publish(self, destination: Path) -> TriageRun:
         summary = self._options.model_copy(update={"entries": tuple(self._entries)})
@@ -191,6 +212,7 @@ def triage_probes(
     max_queries: int = 5,
     timeout: float = 30,
     investigator: Investigator | None = None,
+    bundle_input: bool = False,
 ) -> TriageRun:
     """Replay recorded probe completions once Collector files have flushed."""
     if destination.exists() or destination.is_symlink():
@@ -204,6 +226,7 @@ def triage_probes(
         max_queries=max_queries,
         timeout=timeout,
         investigator=investigator,
+        bundle_input=bundle_input,
     )
     for outcome in outcomes:
         session.observe(outcome)

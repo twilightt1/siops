@@ -37,6 +37,9 @@ def triage_capture(
     preserve_metric_attributes: Annotated[
         bool, typer.Option(help="Score each set of metric attributes separately.")
     ] = False,
+    bundle_input: Annotated[
+        bool, typer.Option(help="Read telemetry from a recorded Parquet bundle.")
+    ] = False,
 ) -> None:
     """Detect probe failure episodes and capture and investigate their telemetry."""
     try:
@@ -50,12 +53,13 @@ def triage_capture(
             window=timedelta(seconds=window_seconds),
             max_queries=queries,
             timeout=timeout,
+            bundle_input=bundle_input,
             investigator=Investigator(
                 policy, preserve_metric_attributes=preserve_metric_attributes
             ),
         )
     except ModuleNotFoundError as error:
-        if error.name != "pyarrow":
+        if error.name not in {"duckdb", "pyarrow"}:
             raise
         raise typer.BadParameter("triage requires the SIOps[lab] extra") from error
     except (OSError, ValueError) as error:

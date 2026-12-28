@@ -7,9 +7,10 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from siops.adapters.otlp import OTLPFileReader
 from siops.alerts import ProbeOutcome, detect_alerts
 from siops.cli import app
-from siops.telemetry import ServiceId, TraceQuery
+from siops.telemetry import ServiceId, TimeWindow, TraceQuery
 from siops.telemetry.replay import ReplayReader
 from siops.triage import TriageRun, TriageSession, triage_probes
 from siops.watch import WatchEvent, watch_probes
@@ -74,7 +75,10 @@ def test_groups_probe_failures_across_transients_gaps_and_recovery() -> None:
         detect_alerts([_probe(2, 500), _probe(1, 500)])
 
 
-def test_triage_cli_captures_label_free_window_and_replays(tmp_path: Path) -> None:
+@pytest.mark.parametrize("bundle_input", [False, True])
+def test_triage_cli_captures_label_free_window_and_replays(
+    tmp_path: Path, bundle_input: bool
+) -> None:
     outcomes = [
         _probe(second, 500 if 5 <= second <= 9 else 204) for second in range(14)
     ]
@@ -121,9 +125,18 @@ def test_triage_cli_captures_label_free_window_and_replays(tmp_path: Path) -> No
         ],
     )
     destination = tmp_path / "triage"
+    opts = ["--window-seconds", "4"]
+    if bundle_input:
+        timeline = tmp_path / "timeline"
+        OTLPFileReader(
+            source,
+            incident_id="full-observation",
+            window=TimeWindow(start=_BASE, end=_probe(13, 204).observed_at),
+        ).export_bundle(timeline)
+        source = timeline
+        opts.append("--bundle-input")
     result = CliRunner().invoke(
-        app,
-        ["triage", str(probes), str(source), str(destination), "--window-seconds", "4"],
+        app, ["triage", str(probes), str(source), str(destination), *opts]
     )
     assert result.exit_code == 0, result.output
     assert "PRIVATE_EVALUATOR" not in result.output

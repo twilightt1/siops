@@ -1,7 +1,7 @@
 """Write normalized incident telemetry to a label-free Parquet bundle."""
 
 import json
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from itertools import islice
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -18,6 +18,7 @@ from .models import (
     TimeWindow,
     TraceSpan,
 )
+from .reader import Availability, LogQuery, MetricQuery, QueryResult, Record, TraceQuery
 
 _STRING = pa.string()
 # The bundle schema uses UTC microseconds without per-value timezone metadata.
@@ -144,3 +145,72 @@ def write_incident_bundle(
         )
         staging.rename(directory)
     return directory
+
+
+def export_bundle_window(
+    source: Path, destination: Path, *, incident_id: str, window: TimeWindow
+) -> Path:
+    """Export an incident window from a recorded telemetry bundle.
+
+    As with live triage, a span must start inside the window and finish by its
+    end. The inventory is derived from records observable in that window.
+    """
+    from .replay import ReplayReader
+
+    reader = ReplayReader.from_bundle(source)
+    incident = reader.incident
+    if (
+        window.start < incident.observation_start
+        or window.end > incident.observation_end
+    ):
+        raise ValueError("incident window is outside the recorded telemetry interval")
+
+    def records(
+        signal: Signal, query: Callable[[int], QueryResult[Record]]
+    ) -> tuple[Record, ...] | None:
+        if signal not in incident.available_signals:
+            return None
+        parquet = source / f"{signal.value}.parquet"
+        if parquet.is_symlink() or not parquet.is_file():
+            raise ValueError(f"recorded signal file is missing: {signal.value}")
+        with pq.ParquetFile(parquet) as stored:
+            limit = max(1, stored.metadata.num_rows)
+        result = query(limit)
+        if result.status is Availability.UNAVAILABLE or result.truncated:
+            raise ValueError(f"could not read the recorded window: {signal.value}")
+        return result.records
+
+    metrics = records(
+        Signal.METRICS,
+        lambda limit: reader.query_metrics(MetricQuery(window=window, limit=limit)),
+    )
+    logs = records(
+        Signal.LOGS,
+        lambda limit: reader.search_logs(LogQuery(window=window, limit=limit)),
+    )
+    spans = records(
+        Signal.TRACES,
+        lambda limit: reader.get_traces(TraceQuery(window=window, limit=limit)),
+    )
+    traces = (
+        tuple(span for span in spans if span.end <= window.end)
+        if spans is not None
+        else None
+    )
+    services = dict.fromkeys(
+        record.service for stream in (metrics, logs, traces) for record in stream or ()
+    )
+    return write_incident_bundle(
+        destination,
+        incident=Incident(
+            incident_id=incident_id,
+            observation_start=window.start,
+            observation_end=window.end,
+            available_signals=incident.available_signals,
+            source=incident.source,
+        ),
+        services=services,
+        metrics=metrics,
+        logs=logs,
+        traces=traces,
+    )

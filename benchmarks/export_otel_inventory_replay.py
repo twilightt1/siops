@@ -13,11 +13,15 @@ from otel_rca_factorial import _DETECTION_FAILURES, _EXPANDED
 from otel_replay_windows import ReplayWindow, ReplayWindows
 from re2_ob_rca import write
 
+from siops.adapters.otlp import OTLPFileReader
+from siops.alerts import ProbeOutcome
 from siops.telemetry import (
     Availability,
     MetricPoint,
     MetricQuery,
+    ServiceId,
     Signal,
+    TimeWindow,
     TraceQuery,
     TraceSpan,
 )
@@ -82,25 +86,18 @@ def public_traces(spans: Iterable[TraceSpan]) -> Iterator[TraceSpan]:
         )
 
 
-def export_bundle(source: Path, destination: Path, entry: ReplayWindow) -> None:
-    reader = ReplayReader.from_bundle(source)
+def export_bundle(
+    reader: OTLPFileReader | ReplayReader, destination: Path, window: TimeWindow
+) -> None:
     incident = reader.incident
     inventory = reader.get_services().records
-    if (
-        incident.incident_id != entry.incident_id
-        or incident.observation_start != entry.window.start
-        or incident.observation_end != entry.window.end
-        or tuple(sorted(service.name for service in inventory)) != _EXPANDED
-        or any(
-            service.namespace != "opentelemetry-demo" or service.environment is not None
-            for service in inventory
-        )
+    if tuple(sorted(service.name for service in inventory)) != _EXPANDED or any(
+        service.namespace != "opentelemetry-demo" or service.environment is not None
+        for service in inventory
     ):
         raise ValueError("expected a bundle from the six-service demo fixture")
-    metrics = reader.query_metrics(
-        MetricQuery(window=entry.window, limit=_EXPORT_LIMIT)
-    )
-    traces = reader.get_traces(TraceQuery(window=entry.window, limit=_EXPORT_LIMIT))
+    metrics = reader.query_metrics(MetricQuery(window=window, limit=_EXPORT_LIMIT))
+    traces = reader.get_traces(TraceQuery(window=window, limit=_EXPORT_LIMIT))
     if any(
         result.status is Availability.UNAVAILABLE
         or result.truncated
@@ -108,7 +105,7 @@ def export_bundle(source: Path, destination: Path, entry: ReplayWindow) -> None:
         for result in (metrics, traces)
     ):
         raise ValueError("expected complete metrics and traces from the demo inventory")
-    destination.parent.mkdir()
+    destination.parent.mkdir(exist_ok=True)
     write_incident_bundle(
         destination,
         incident=incident.model_copy(
@@ -123,7 +120,63 @@ def export_bundle(source: Path, destination: Path, entry: ReplayWindow) -> None:
     )
 
 
-def export_replay(predictions: Path, evaluator: Path, output: Path) -> None:
+def export_windows(source: Path, destination: Path) -> None:
+    windows = ReplayWindows.from_triage(source / "triage.json")
+    if windows.failures != _DETECTION_FAILURES or windows.window_seconds != 30:
+        raise ValueError("expected the fixed detector and 30-second windows")
+    destination.mkdir(parents=True)
+    write(destination / "windows.json", windows.model_dump(mode="json"))
+    for entry in windows.entries:
+        validate_monitor(entry.alert.service)
+        if entry.status == "investigated":
+            bundle = Path(entry.incident_id) / "bundle"
+            reader = ReplayReader.from_bundle(source / bundle)
+            validate_window(reader, entry)
+            export_bundle(reader, destination / bundle, entry.window)
+
+
+def validate_monitor(monitor: ServiceId) -> None:
+    if (
+        monitor.name not in _MONITORS
+        or monitor.namespace is not None
+        or monitor.environment is not None
+    ):
+        raise ValueError("expected a storefront monitor from the demo fixture")
+
+
+def validate_window(reader: ReplayReader, entry: ReplayWindow) -> None:
+    incident = reader.incident
+    if (
+        incident.incident_id != entry.incident_id
+        or incident.observation_start != entry.window.start
+        or incident.observation_end != entry.window.end
+    ):
+        raise ValueError("expected a bundle for the recorded alert window")
+
+
+def export_episode(
+    collector: Path, episode: Path, destination: Path, incident_id: str
+) -> None:
+    probes = [
+        ProbeOutcome.model_validate_json(line)
+        for line in (episode / "probes.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    if tuple(sorted({probe.service.name for probe in probes})) != _MONITORS:
+        raise ValueError("expected both storefront probe streams")
+    for probe in probes:
+        validate_monitor(probe.service)
+    window = TimeWindow(start=probes[0].observed_at, end=probes[-1].observed_at)
+    reader = OTLPFileReader(collector, incident_id=incident_id, window=window)
+    destination.mkdir(parents=True)
+    export_bundle(reader, destination / "telemetry", window)
+    with (destination / "probes.jsonl").open("x", encoding="utf-8") as stream:
+        for probe in probes:
+            stream.write(probe.model_dump_json() + "\n")
+
+
+def export_replay(
+    source: Path, evaluator: Path, output: Path, *, from_capture: bool = False
+) -> None:
     if output.exists() or output.is_symlink():
         raise FileExistsError(output)
     with TemporaryDirectory(dir=output.parent, prefix=".otel-replay-") as temporary:
@@ -131,27 +184,17 @@ def export_replay(predictions: Path, evaluator: Path, output: Path) -> None:
         inputs = staging / "inputs"
         labels = staging / "labels"
         for session, case in cases("crossover"):
-            suffix = Path(session) / case / str(_DETECTION_FAILURES)
-            source = predictions / suffix
-            windows = ReplayWindows.from_triage(source / "triage.json")
-            if windows.failures != _DETECTION_FAILURES or windows.window_seconds != 30:
-                raise ValueError("expected the fixed detector and 30-second windows")
-            destination = inputs / suffix
-            destination.mkdir(parents=True)
-            write(destination / "windows.json", windows.model_dump(mode="json"))
-            for entry in windows.entries:
-                monitor = entry.alert.service
-                if (
-                    monitor.name not in _MONITORS
-                    or monitor.namespace is not None
-                    or monitor.environment is not None
-                ):
-                    raise ValueError(
-                        "expected a storefront alert from the demo fixture"
-                    )
-                if entry.status == "investigated":
-                    bundle = Path(entry.incident_id) / "bundle"
-                    export_bundle(source / bundle, destination / bundle, entry)
+            episode = Path(session) / case
+            if from_capture:
+                export_episode(
+                    source / session / "otlp",
+                    source / episode,
+                    inputs / episode,
+                    f"{session}-{case}",
+                )
+            else:
+                suffix = episode / str(_DETECTION_FAILURES)
+                export_windows(source / suffix, inputs / suffix)
             label = Path(session) / case / "evaluator" / "truth.json"
             truth = EvaluatorLabel.model_validate_json((evaluator / label).read_bytes())
             if (truth.culprit is None) != (truth.scenario == "sham") or (
@@ -168,8 +211,15 @@ def export_replay(predictions: Path, evaluator: Path, output: Path) -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--predictions", type=Path, required=True)
+    sources = parser.add_mutually_exclusive_group(required=True)
+    sources.add_argument("--predictions", type=Path)
+    sources.add_argument("--capture", type=Path)
     parser.add_argument("--evaluator", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    export_replay(args.predictions, args.evaluator, args.output)
+    export_replay(
+        args.capture if args.capture else args.predictions,
+        args.evaluator,
+        args.output,
+        from_capture=args.capture is not None,
+    )

@@ -35,6 +35,6 @@ The two applications and small known fault cohorts limit external validity. Mask
 
 Use the [offline quick start](../README.md#quick-start) to verify installation and evidence files. The linked benchmark reports specify case splits, versioned inputs, seed rules, and separate prediction and scoring commands. The [OpenTelemetry lab guide](../examples/otel-demo/README.md) provides the local fault and replay workflow.
 
-The [six-service replay archive](../benchmarks/otel_query_coverage.md#replay-the-released-data) reruns the frozen RCA comparison from published Parquet inputs. Download the labels separately after predictions are written.
+The [six-service probe replay archive](../benchmarks/otel_query_coverage.md#replay-from-the-probe-stream) reruns detection at all three thresholds and the frozen RCA comparison from published inputs. Download the labels separately after predictions are written.
 
 The 33-second walkthrough shows watcher events, the HTML report, and replay validation on an actual Product Catalog incident captured with `trace-challenger` in alpha 4. [Download the walkthrough](https://github.com/twilightt1/siops/releases/download/v0.1.0a5/siops-incident-walkthrough.mp4)

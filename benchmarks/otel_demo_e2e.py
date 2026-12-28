@@ -21,7 +21,9 @@ def cases(profile: str):
     )
 
 
-def predict(source: Path, destination: Path, profile: str) -> None:
+def predict(
+    source: Path, destination: Path, profile: str, *, bundle_input: bool = False
+) -> None:
     from siops.alerts import ProbeOutcome
     from siops.triage import triage_probes
 
@@ -29,8 +31,9 @@ def predict(source: Path, destination: Path, profile: str) -> None:
     for session, case in cases(profile):
         runs = destination / session / case
         runs.mkdir(parents=True)
-        probes_file = source / session / case / "probes.jsonl"
-        telemetry = source / session / "otlp"
+        episode = source / session / case
+        probes_file = episode / "probes.jsonl"
+        telemetry = episode / "telemetry" if bundle_input else source / session / "otlp"
         probes = [
             ProbeOutcome.model_validate_json(line)
             for line in probes_file.read_text(encoding="utf-8").splitlines()
@@ -68,6 +71,7 @@ def predict(source: Path, destination: Path, profile: str) -> None:
                 max_gap=timedelta(seconds=10),
                 window=timedelta(seconds=30),
                 max_queries=5,
+                bundle_input=bundle_input,
             )
             print(
                 f"{session}/{case}, {threshold} failures: {len(result.entries)} alerts"
@@ -305,6 +309,7 @@ if __name__ == "__main__":
     predicting.add_argument("--source", type=Path, required=True)
     predicting.add_argument("--output", type=Path, required=True)
     predicting.add_argument("--profile", default="cart", choices=_COUNTS)
+    predicting.add_argument("--bundle-input", action="store_true")
     scoring = modes.add_parser("score")
     scoring.add_argument("--predictions", type=Path, required=True)
     scoring.add_argument("--evaluator", type=Path, required=True)
@@ -317,7 +322,7 @@ if __name__ == "__main__":
     auditing.add_argument("--failures", type=int, default=2, choices=_THRESHOLDS)
     args = parser.parse_args()
     if args.mode == "predict":
-        predict(args.source, args.output, args.profile)
+        predict(args.source, args.output, args.profile, bundle_input=args.bundle_input)
     elif args.mode == "score":
         score(args.predictions, args.evaluator, args.output, args.profile)
     else:
