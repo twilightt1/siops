@@ -13,8 +13,59 @@ from siops.benchmark import (
     PredictionLedger,
     score_benchmark,
 )
+from siops.benchmark_prepare import (
+    RCAEvalCaseMap,
+    RCAEvalDataset,
+    prepare_rcaeval_benchmark,
+)
 
 app = typer.Typer(help="Replay and score known-incident RCA benchmarks.")
+
+
+@app.command("prepare-rcaeval")
+def prepare_rcaeval(
+    source: Annotated[
+        Path, typer.Argument(help="Directory of extracted RCAEval Parquet cases.")
+    ],
+    output: Annotated[
+        Path, typer.Argument(help="New benchmark directory outside the case root.")
+    ],
+    dataset: Annotated[RCAEvalDataset, typer.Option(help="RCAEval cohort to prepare.")],
+    window_seconds: Annotated[int, typer.Option(min=1, max=315_360_000)] = 60,
+    jobs: Annotated[int, typer.Option(min=1)] = 1,
+    case_map: Annotated[
+        Path | None,
+        typer.Option(
+            help="Evaluator case map to reuse opaque IDs and the same inputs."
+        ),
+    ] = None,
+) -> None:
+    """Export opaque Incident Bundles and separate evaluator labels."""
+    try:
+        index = (
+            RCAEvalCaseMap.model_validate_json(case_map.read_bytes())
+            if case_map is not None
+            else None
+        )
+        prepare_rcaeval_benchmark(
+            source,
+            output,
+            dataset=dataset,
+            window_seconds=window_seconds,
+            jobs=jobs,
+            case_map=index,
+        )
+    except ModuleNotFoundError as error:
+        if error.name != "pyarrow":
+            raise
+        typer.echo(
+            "Install SIOps with the lab extra to prepare RCAEval bundles.", err=True
+        )
+        raise typer.Exit(1) from None
+    except (OSError, OverflowError, ValueError) as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from None
+    typer.echo(str(output / "benchmark.json"))
 
 
 @app.command()

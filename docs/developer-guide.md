@@ -45,6 +45,17 @@ Run the [local checks](../README.md#development-checks) after making a change. F
 
 ## Benchmark replay
 
+Use `prepare_rcaeval_benchmark` and `RCAEvalDataset` from
+`siops.benchmark_prepare` with the lab extra to create a benchmark from
+extracted RCAEval Parquet cases. The SDK writes a new directory with the
+public manifest and normalized bundles alongside an evaluator directory.
+Use `RCAEvalCaseMap.model_validate_json` to reopen the evaluator's case
+mapping for another preparation. The mapping preserves each opaque ID,
+which is part of deterministic mask sampling. Preparation verifies the
+source telemetry and injection file fingerprints against the mapping.
+Pass a case map limited to the desired source folders to replay a specific
+cohort. The public manifest exposes the known timestamp and the opaque ID.
+
 Use `BenchmarkManifest` from `siops.benchmark` and `predict_benchmark` from
 `siops.benchmark_replay` to replay Incident Bundles with installed lab
 dependencies. Use `PredictionLedger`, `BenchmarkLabels`, and

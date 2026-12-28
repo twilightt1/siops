@@ -89,16 +89,28 @@ jobs:
           jq -e '[.calls[].service.name] == ["inventory", "checkout"] and .candidates[0].service.name == "inventory"' "$sample_dir/prioritized.json"
           "${wheel_run[@]}" siops agent "$sample_dir/sample" --policy trace-challenger --preserve-metric-attributes --evidence-dir "$sample_dir/trace" > "$sample_dir/trace.json"
           jq -e '.candidates[0].service.name == "inventory" and (.calls | length) == 5 and .calls[-1].signal == "traces"' "$sample_dir/trace.json"
-          mkdir "$sample_dir/bundles"
-          cp -R "$sample_dir/sample" "$sample_dir/bundles/quickstart-001"
-          cat > "$sample_dir/benchmark.json" <<'JSON'
-          {"cases":[{"id":"quickstart-001"}],"conditions":[{"name":"full"}],
-           "arms":[{"name":"fixed","mode":"agent"},{"name":"graph","mode":"snapshot","ranker":"graph"}]}
-          JSON
-          "${wheel_run[@]}" siops benchmark predict "$sample_dir/benchmark.json" "$sample_dir/bundles" "$sample_dir/benchmark"
-          printf '%s\n' '{"cases":[{"id":"quickstart-001","services":[{"name":"inventory"}]}]}' > "$sample_dir/labels.json"
-          "${wheel_run[@]}" siops benchmark score "$sample_dir/benchmark/predictions.json" "$sample_dir/labels.json" > "$sample_dir/scores.json"
-          jq -e '(.summaries | length) == 2 and all(.summaries[]; .top1 == 1 and .queries == 5)' "$sample_dir/scores.json"
+          "${wheel_run[@]}" python - "$sample_dir/rcaeval" <<'PY'
+          import sys
+          from pathlib import Path
+
+          import pyarrow as pa
+          import pyarrow.parquet as pq
+
+          case = Path(sys.argv[1]) / "re2ob_inventory_cpu_1"
+          case.mkdir(parents=True)
+          marker = 1767225660
+          (case / "inject_time.txt").write_text(f"{marker}\n")
+          pq.write_table(pa.table({
+              "time": list(range(marker - 8, marker + 8)),
+              "checkout_cpu": [1.0] * 16,
+              "inventory_cpu": [1.0] * 8 + [50.0] * 8,
+          }), case / "metrics.parquet")
+          PY
+          "${wheel_run[@]}" siops benchmark prepare-rcaeval "$sample_dir/rcaeval" "$sample_dir/prepared" --dataset re2-ob --window-seconds 8
+          jq '.arms += [{"name":"graph","mode":"snapshot","ranker":"graph"}]' "$sample_dir/prepared/benchmark.json" > "$sample_dir/benchmark.json"
+          "${wheel_run[@]}" siops benchmark predict "$sample_dir/benchmark.json" "$sample_dir/prepared/bundles" "$sample_dir/benchmark"
+          "${wheel_run[@]}" siops benchmark score "$sample_dir/benchmark/predictions.json" "$sample_dir/prepared/evaluator/labels.json" > "$sample_dir/scores.json"
+          jq -e '[.summaries[] | select(.condition == "full")] | length == 3 and all(.[]; .top1 == 1 and .queries == 5)' "$sample_dir/scores.json"
           python - "$sample_dir/probe-port" <<'PY' &
           import sys
           from http.server import BaseHTTPRequestHandler, HTTPServer

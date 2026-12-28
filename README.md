@@ -9,7 +9,7 @@ The [research report](https://github.com/twilightt1/siops/blob/v0.1.0a8/docs/res
 From a Python 3.11 or 3.12 virtual environment, install the release wheel with the telemetry tools.
 
 ```sh
-python -m pip install 'siops[lab] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a18/siops-0.1.0a18-py3-none-any.whl'
+python -m pip install 'siops[lab] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a19/siops-0.1.0a19-py3-none-any.whl'
 siops --version
 ```
 
@@ -19,7 +19,7 @@ Download the small sample generator for this release to try the CLI from any dir
 
 ```sh
 sample_dir=$(mktemp -d)
-curl -fsSL https://raw.githubusercontent.com/twilightt1/siops/v0.1.0a18/examples/make_sample_bundle.py \
+curl -fsSL https://raw.githubusercontent.com/twilightt1/siops/v0.1.0a19/examples/make_sample_bundle.py \
   -o "$sample_dir/make_sample_bundle.py"
 python "$sample_dir/make_sample_bundle.py" "$sample_dir/sample"
 siops inspect "$sample_dir/sample" --seed 4101
@@ -117,6 +117,31 @@ uv run --extra lab --extra agent siops agent ./incident-0042 --policy coverage \
 The LangGraph workflow sends compact comparisons to the local model and checks every citation against stored observations. `--reasoner llm-only` uses the same observations with the detector's candidate ranking omitted. `--model-tokens` caps the model context and reported token usage. The workflow abstains when evidence or budget is insufficient.
 
 ## Benchmark replay
+
+To prepare a known-incident benchmark from local [RCAEval Parquet
+cases](https://huggingface.co/datasets/phamquiluan/RCAEval#layout), pass the
+directory containing the extracted case folders.
+
+```sh
+siops benchmark prepare-rcaeval ./rcaeval-parquet ./prepared --dataset re2-ob --jobs 4
+siops benchmark predict ./prepared/benchmark.json ./prepared/bundles ./benchmark-run
+siops benchmark score ./benchmark-run/predictions.json ./prepared/evaluator/labels.json > scores.json
+```
+
+The command accepts `re2-ob`, `re2-ss`, and `re3-ss`. With the `lab` extra it
+uses the recorded injection time and exports 60 seconds on each side by
+default. Set `--window-seconds` to change this cap. Telemetry gaps already
+present in the source remain part of the benchmark. The generated manifest
+runs fixed and adaptive policies with full telemetry and one nominal 30%
+mask. Edit the public manifest to change the arms or replay conditions.
+
+Share `benchmark.json` and `bundles/` with the prediction runner. Keep
+`evaluator/` and the raw RCAEval folders on the evaluator side. The private
+`case-map.json` records the source case fingerprints and their opaque bundle
+IDs. Pass `--case-map ./prepared/evaluator/case-map.json` to a fresh
+preparation to reuse the same inputs and IDs.
+
+### Build a manifest from your bundles
 
 Run `siops benchmark predict` with the `lab` extra and a label-free manifest. Store
 each bundle under its opaque case ID. The following example uses the synthetic

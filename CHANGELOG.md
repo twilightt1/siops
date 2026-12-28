@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0a19
+
+- Added `siops benchmark prepare-rcaeval` for local RE2-OnlineBoutique and RE2/RE3-Sock Shop Parquet cases. It writes opaque Incident Bundles, a ready-to-run benchmark manifest, and separate evaluator labels and case fingerprints. Reuse the evaluator case map to preserve incident IDs on the same source inputs.
+
 ## 0.1.0a18
 
 - Added local Ollama `llm-only` and `hybrid` arms to benchmark replay. The ledger stores model digests and evidence-checked conclusions. The scorer reports model outcomes and prompt/completion token totals alongside telemetry costs, and still reads 0.1 prediction ledgers.
