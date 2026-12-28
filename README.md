@@ -45,4 +45,12 @@ uv run --extra lab siops inspect ./incident-0042 --seed 4101
 
 The JSON shows the observation window, service inventory, stored row counts and the seed mask totals. `--mask-percent` overrides the default of 30. Skip `--seed` for baseline metadata. Keep ground truth in the separate evaluator index.
 
+## Run offline RCA
+
+```sh
+uv run --extra lab siops investigate ./incident-0042 --detector robust --ranker graph
+```
+
+The command compares telemetry before and after the observation midpoint. Set `--incident-at` to use another timezone-aware event marker. The detectors are `robust` and `isolation-forest`, and the rankers are `anomaly`, `temporal` and `graph`. JSON output includes ranked services, metric shifts, trace edges and truncation indicators. No API key is required.
+
 SIOps is available under the [Apache License, Version 2.0](LICENSE).

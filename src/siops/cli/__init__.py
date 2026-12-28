@@ -6,9 +6,11 @@ from typing import Annotated
 import typer
 
 from .inspect import inspect_bundle
+from .investigate import investigate_bundle
 
 app = typer.Typer(add_completion=False)
 app.command("inspect")(inspect_bundle)
+app.command("investigate")(investigate_bundle)
 
 
 @app.callback(invoke_without_command=True)
