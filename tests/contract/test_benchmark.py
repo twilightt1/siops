@@ -1,7 +1,10 @@
 import json
 from datetime import UTC, datetime, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Thread
 
+import pytest
 from typer.testing import CliRunner
 
 from siops.cli import app
@@ -9,7 +12,8 @@ from siops.telemetry import Incident, MetricPoint, ServiceId, Signal
 from siops.telemetry.bundle import write_incident_bundle
 
 
-def test_replay_then_score_uses_separate_inputs_and_keeps_pairs(tmp_path: Path) -> None:
+@pytest.fixture
+def benchmark_bundles(tmp_path: Path) -> Path:
     start = datetime(2026, 1, 1, tzinfo=UTC)
     inventory = ServiceId(name="inventory", namespace="shop")
     checkout = ServiceId(name="checkout", namespace="shop")
@@ -38,6 +42,14 @@ def test_replay_then_score_uses_separate_inputs_and_keeps_pairs(tmp_path: Path) 
         ),
     )
     (bundle / "ignored.json").write_text('{"culprit":"EVALUATOR-CANARY"}')
+    return bundles
+
+
+def test_replay_then_score_uses_separate_inputs_and_keeps_pairs(
+    tmp_path: Path, benchmark_bundles: Path
+) -> None:
+    inventory = ServiceId(name="inventory", namespace="shop")
+    bundles = benchmark_bundles
     spec = tmp_path / "spec.json"
     spec.write_text(
         json.dumps(
@@ -141,3 +153,156 @@ def test_reject_manifest_with_label_without_echoing_its_contents(
     assert "cases.0.ground_truth" in result.stderr
     assert "PRIVATE-LABEL" not in result.output
     assert not (tmp_path / "out").exists()
+
+
+def test_model_benchmark_scores_the_grounded_conclusion_and_pins_its_source(
+    tmp_path: Path, benchmark_bundles: Path
+) -> None:
+    requests = []
+    digest = "d" * 64
+    inventory = ServiceId(name="inventory", namespace="shop")
+    mode = "stable"
+    inventories = 0
+
+    class Ollama(BaseHTTPRequestHandler):
+        def _reply(self, payload: object) -> None:
+            body = json.dumps(payload).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self) -> None:
+            nonlocal inventories
+            assert self.path == "/api/tags"
+            inventories += 1
+            revision = (
+                "e" * 64 if mode == "change-after-first" and inventories > 1 else digest
+            )
+            self._reply(
+                {
+                    "models": [
+                        {
+                            "name": "fixture:latest",
+                            "size": 128 * 1024**2,
+                            "digest": revision,
+                        }
+                    ]
+                }
+            )
+
+        def do_POST(self) -> None:
+            assert self.path == "/api/chat"
+            payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            prompt = json.loads(payload["messages"][1]["content"])
+            requests.append((payload["model"], payload["options"], prompt))
+            decision = (
+                {"candidate": "s2", "evidence": ["e2"]}
+                if "detector_candidates" in prompt
+                else {"candidate": "s1", "evidence": ["e2"]}
+            )
+            self._reply(
+                {
+                    "message": {"content": json.dumps(decision)},
+                    "prompt_eval_count": 200,
+                    "eval_count": 12,
+                }
+            )
+
+    settings = {
+        "cases": [{"id": "case-001"}],
+        "conditions": [{"name": "full"}],
+        "arms": [
+            {"name": "fixed", "mode": "agent"},
+            {
+                "name": "llm-only",
+                "mode": "agent",
+                "reasoner": {"mode": "llm-only", "model": "fixture"},
+            },
+            {
+                "name": "hybrid",
+                "mode": "agent",
+                "reasoner": {"mode": "hybrid", "model": "fixture"},
+            },
+        ],
+        "queries": 2,
+    }
+    spec = tmp_path / "model-benchmark.json"
+    spec.write_text(json.dumps(settings))
+    runner = CliRunner()
+    output = tmp_path / "results"
+    rejected = tmp_path / "changed-model"
+    with ThreadingHTTPServer(("127.0.0.1", 0), Ollama) as server:
+        worker = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05})
+        worker.start()
+        try:
+            args = ["benchmark", "predict", str(spec), str(benchmark_bundles)]
+            port = ["--ollama-port", str(server.server_port)]
+            result = runner.invoke(app, [*args, str(output), *port])
+            assert result.exit_code == 0, result.output
+            mode, inventories = "change-after-first", 0
+            settings["arms"] = [
+                {
+                    "name": "hybrid",
+                    "mode": "agent",
+                    "reasoner": {
+                        "mode": "hybrid",
+                        "model": "fixture",
+                        "expected_digest": digest,
+                    },
+                }
+            ]
+            spec.write_text(json.dumps(settings))
+            drift = runner.invoke(app, [*args, str(rejected), *port])
+            assert drift.exit_code == 1 and "changed digest" in drift.stderr
+            assert not rejected.exists()
+        finally:
+            server.shutdown()
+            worker.join()
+    assert len(requests) == 2
+    assert "detector_candidates" not in requests[0][2]
+    assert "detector_candidates" in requests[1][2]
+    assert all(
+        name == "fixture:latest"
+        and options["num_ctx"] == 4096
+        and options["num_predict"] == 128
+        and "EVALUATOR-CANARY" not in json.dumps(prompt)
+        for name, options, prompt in requests
+    )
+
+    path = output / "predictions.json"
+    ledger = json.loads(path.read_text())
+    assert ledger["local_models"] == {
+        arm: {"name": "fixture:latest", "digest": digest}
+        for arm in ("llm-only", "hybrid")
+    }
+    fixed, rejected_claim, hybrid = ledger["predictions"]
+    same_artifacts = [call["evidence"] for call in fixed["report"]["calls"]]
+    assert same_artifacts == [
+        call["evidence"] for call in rejected_claim["report"]["calls"]
+    ]
+    assert same_artifacts == [call["evidence"] for call in hybrid["report"]["calls"]]
+    assert (
+        rejected_claim["report"]["candidates"][0]["service"] == inventory.model_dump()
+    )
+    assert rejected_claim["conclusion"]["outcome"] == "unsupported_citation"
+    assert hybrid["conclusion"]["evidence"] == same_artifacts[1:2]
+
+    labels = tmp_path / "model-labels.json"
+    labels.write_text(
+        json.dumps(
+            {"cases": [{"id": "case-001", "services": [inventory.model_dump()]}]}
+        )
+    )
+    result = runner.invoke(app, ["benchmark", "score", str(path), str(labels)])
+    assert result.exit_code == 0, result.output
+    deterministic, llm_only, model_hybrid = json.loads(result.stdout)["summaries"]
+    assert deterministic["top1"] == model_hybrid["top1"] == 1
+    assert llm_only["top1"] == llm_only["mrr"] == llm_only["coverage"] == 0
+    assert llm_only["model_usage"] == {
+        "prompt_tokens": 200,
+        "completion_tokens": 12,
+        "outcomes": {"unsupported_citation": 1},
+    }
+    assert model_hybrid["model_usage"]["outcomes"] == {"supported": 1}

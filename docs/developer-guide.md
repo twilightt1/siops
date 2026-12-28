@@ -67,6 +67,25 @@ of unambiguous service names or full service identities, plus the deterministic
 `robust` and `isolation-forest` detectors and the `anomaly`, `temporal`, and
 `graph` rankers.
 
+For a local-model agent arm, set `reasoner.mode` to `llm-only` or `hybrid`
+and `reasoner.model` to an installed Ollama tag. Use manifest schema version
+`0.2` or omit the version for the current defaults. Optional fields include
+`max_tokens` for the context budget, `output_tokens` for the completion cap,
+and `expected_digest` to pin the model to a known 64-character digest before
+replay. Pass `ollama_port` to the SDK or `--ollama-port` to the CLI to change
+the loopback port. Model discovery uses the local server and does not pull
+models. The arm's query cap and wall-time limit cover evidence collection
+and the model verdict.
+
+A deterministic arm is scored from its ranked candidates and its abstention
+state. A model arm is scored from its evidence-checked conclusion. Since
+the model returns one service, its reciprocal rank is one for a correct
+nomination and zero otherwise. Its detector report remains in the ledger
+to audit observations. The summary includes outcome counts and the observed
+prompt and completion tokens. Calls with no usable token accounting have
+zero observed tokens. Version 0.2 ledgers record the model identities per arm.
+The scorer also reads version 0.1 ledgers without a model dependency.
+
 The ledger embeds the effective manifest, SIOps version, SHA-256 fingerprints
 for the bundle inputs, and a report for every case, condition, seed and arm.
 The raw query response for an agent call is under

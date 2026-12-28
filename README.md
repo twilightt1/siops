@@ -9,7 +9,7 @@ The [research report](https://github.com/twilightt1/siops/blob/v0.1.0a8/docs/res
 From a Python 3.11 or 3.12 virtual environment, install the release wheel with the telemetry tools.
 
 ```sh
-python -m pip install 'siops[lab] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a17/siops-0.1.0a17-py3-none-any.whl'
+python -m pip install 'siops[lab] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a18/siops-0.1.0a18-py3-none-any.whl'
 siops --version
 ```
 
@@ -19,7 +19,7 @@ Download the small sample generator for this release to try the CLI from any dir
 
 ```sh
 sample_dir=$(mktemp -d)
-curl -fsSL https://raw.githubusercontent.com/twilightt1/siops/v0.1.0a17/examples/make_sample_bundle.py \
+curl -fsSL https://raw.githubusercontent.com/twilightt1/siops/v0.1.0a18/examples/make_sample_bundle.py \
   -o "$sample_dir/make_sample_bundle.py"
 python "$sample_dir/make_sample_bundle.py" "$sample_dir/sample"
 siops inspect "$sample_dir/sample" --seed 4101
@@ -161,6 +161,31 @@ transitions within each condition. `queries` and `timeout_seconds` apply to
 agent arms. Snapshot arms read two metric windows per service and one trace
 window through the offline RCA engine, with read limits. Use measured query
 costs when comparing snapshot and agent arms.
+
+To include a local Ollama baseline, install the `agent` extra alongside `lab`,
+start Ollama on loopback, and add an agent arm with a reasoning configuration
+using an installed model.
+
+```json
+{
+  "name": "local-hybrid",
+  "mode": "agent",
+  "policy": "fixed",
+  "reasoner": {
+    "mode": "hybrid",
+    "model": "qwen3.5:9b",
+    "max_tokens": 4096,
+    "output_tokens": 128
+  }
+}
+```
+
+Use `"llm-only"` for reasoning that receives observations without detector
+candidates. Use `--ollama-port` when the local server uses a different port.
+The ledger records the installed model's digest. During replay, SIOps rejects a
+different digest for that arm. Each model arm can nominate one evidence-backed
+service or abstain. The benchmark scores the nominated service and reports
+the trusted conclusion, abstention outcome, and prompt and completion tokens.
 
 See the [benchmark SDK notes](docs/developer-guide.md#benchmark-replay) for
 manifest fields and artifact layout.

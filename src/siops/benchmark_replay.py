@@ -1,5 +1,7 @@
 """Run benchmark predictions on public Incident Bundles."""
 
+from __future__ import annotations
+
 from collections import Counter
 from datetime import timedelta
 from hashlib import file_digest
@@ -7,10 +9,16 @@ from importlib.metadata import version
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
+from typing import TYPE_CHECKING
 
 from siops.agent.evidence import EvidenceStore
 from siops.agent.investigation import InvestigationReport, Investigator
 from siops.agent.priorities import resolve_priorities
+from siops.agent.reasoning import (
+    OllamaModelIdentity,
+    OllamaReasoner,
+    ReasonedConclusion,
+)
 from siops.agent.tools import InvestigationTools
 from siops.benchmark import (
     AgentArm,
@@ -36,6 +44,9 @@ from siops.telemetry import (
 )
 from siops.telemetry.reader import QueryResult, Record
 from siops.telemetry.replay import ReplayReader
+
+if TYPE_CHECKING:
+    from siops.agent.workflow import InvestigationWorkflow
 
 
 class _CountedReader:
@@ -116,6 +127,33 @@ def _fingerprints(bundle: Path, incident: Incident) -> dict[str, str]:
     return hashes
 
 
+def _model_workflows(
+    manifest: BenchmarkManifest, port: int
+) -> tuple[dict[str, InvestigationWorkflow], dict[str, OllamaModelIdentity]]:
+    workflows: dict[str, InvestigationWorkflow] = {}
+    identities = {}
+    for arm in manifest.arms:
+        if not isinstance(arm, AgentArm) or arm.reasoner is None:
+            continue
+        from siops.agent.workflow import InvestigationWorkflow
+
+        config = arm.reasoner
+        client = OllamaReasoner(
+            config.model, port=port, expected_digest=config.expected_digest
+        )
+        identity = client.identify(timeout=manifest.timeout_seconds)
+        identities[arm.name] = identity
+        workflows[arm.name] = InvestigationWorkflow(
+            OllamaReasoner(identity.name, port=port, expected_digest=identity.digest),
+            mode=config.mode,
+            policy=arm.policy,
+            preserve_metric_attributes=arm.preserve_metric_attributes,
+            max_tokens=config.max_tokens,
+            output_tokens=config.output_tokens,
+        )
+    return workflows, identities
+
+
 def _investigate(
     arm: Arm,
     manifest: BenchmarkManifest,
@@ -124,20 +162,32 @@ def _investigate(
     reference: TimeWindow,
     incident: TimeWindow,
     evidence: Path,
-) -> InvestigationReport | Investigation:
+    workflow: InvestigationWorkflow | None,
+) -> tuple[InvestigationReport | Investigation, ReasonedConclusion | None]:
     if isinstance(arm, AgentArm):
         inventory = reader.get_services().records
         priorities = resolve_priorities(arm.priorities, inventory)
+        store = EvidenceStore(evidence)
         tools = InvestigationTools(
             reader,
             metadata,
             inventory,
-            EvidenceStore(evidence),
+            store,
             max_queries=manifest.queries,
             timeout_seconds=manifest.timeout_seconds,
             as_of=incident.end,
         )
-        return Investigator(
+        if workflow is not None:
+            result = workflow.run(
+                tools,
+                store,
+                inventory,
+                reference=reference,
+                incident=incident,
+                priorities=priorities,
+            )
+            return result.investigation, result.conclusion
+        report = Investigator(
             arm.policy, preserve_metric_attributes=arm.preserve_metric_attributes
         ).run(
             tools,
@@ -146,13 +196,19 @@ def _investigate(
             incident=incident,
             priorities=priorities,
         )
-    return make_engine(arm.detector, arm.ranker).investigate(
+        return report, None
+    report_snapshot = make_engine(arm.detector, arm.ranker).investigate(
         reader, reference=reference, incident=incident
     )
+    return report_snapshot, None
 
 
 def predict_benchmark(
-    manifest: BenchmarkManifest, bundles: Path, output: Path
+    manifest: BenchmarkManifest,
+    bundles: Path,
+    output: Path,
+    *,
+    ollama_port: int = 11434,
 ) -> PredictionLedger:
     """Write a complete ledger and agent evidence to a new output directory."""
     bundles = bundles.resolve(strict=True)
@@ -162,6 +218,7 @@ def predict_benchmark(
     if output.exists() or output.is_symlink():
         raise FileExistsError(output)
 
+    workflows, identities = _model_workflows(manifest, ollama_port)
     with TemporaryDirectory(prefix=".benchmark-", dir=output.parent) as temporary:
         staging = Path(temporary) / "run"
         staging.mkdir()
@@ -200,7 +257,7 @@ def predict_benchmark(
                             / arm.name
                         )
                         started = monotonic()
-                        report = _investigate(
+                        report, conclusion = _investigate(
                             arm,
                             manifest,
                             metadata,
@@ -208,6 +265,7 @@ def predict_benchmark(
                             reference,
                             incident,
                             evidence,
+                            workflows.get(arm.name),
                         )
                         rows.append(
                             Prediction(
@@ -218,6 +276,7 @@ def predict_benchmark(
                                 elapsed_seconds=monotonic() - started,
                                 cost=reader.cost(report),
                                 report=report,
+                                conclusion=conclusion,
                             )
                         )
             if _fingerprints(bundle, metadata) != fingerprints[case.id]:
@@ -227,6 +286,7 @@ def predict_benchmark(
             manifest=manifest,
             bundles=fingerprints,
             predictions=tuple(rows),
+            local_models=identities,
         )
         (staging / "predictions.json").write_text(
             ledger.model_dump_json(indent=2) + "\n", encoding="utf-8"

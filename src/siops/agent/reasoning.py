@@ -8,13 +8,13 @@ from enum import StrEnum
 from http.client import HTTPConnection, HTTPException
 from statistics import median
 from time import monotonic
-from typing import Protocol, TypedDict, cast
+from typing import Annotated, Protocol, TypedDict, cast
 
-from pydantic import Field
+from pydantic import Field, StringConstraints
 
 from siops.rca.rankers import build_dependencies
 from siops.telemetry import Availability, ServiceId, Signal, TimeWindow, TraceSpan
-from siops.telemetry.models import TelemetryModel
+from siops.telemetry.models import NonEmptyText, TelemetryModel
 
 from .evidence import EvidenceRef, EvidenceStore
 from .investigation import InvestigationReport
@@ -62,6 +62,15 @@ class ModelCallError(RuntimeError):
     """The model endpoint failed or did not account for token use."""
 
 
+class ModelIdentityError(RuntimeError):
+    """An installed model no longer matches a locked digest."""
+
+
+class OllamaModelIdentity(TelemetryModel):
+    name: NonEmptyText
+    digest: Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
+
+
 class _Usage(TypedDict):
     prompt_tokens: int
     completion_tokens: int
@@ -70,13 +79,61 @@ class _Usage(TypedDict):
 class OllamaReasoner:
     """Send compact evidence to an installed Ollama model on loopback."""
 
-    def __init__(self, model: str, *, port: int = 11434) -> None:
+    def __init__(
+        self, model: str, *, port: int = 11434, expected_digest: str | None = None
+    ) -> None:
         if not model or model.endswith(":cloud") or not 1 <= port <= 65535:
             raise ValueError(
                 "an installed local Ollama model and valid port are required"
             )
         self.model = model
         self.port = port
+        self.expected_digest = expected_digest
+
+    def _find_local_model(self, conn: HTTPConnection) -> dict[str, object]:
+        conn.request("GET", "/api/tags")
+        response = conn.getresponse()
+        if response.status != 200:
+            raise ModelCallError("local Ollama model inventory unavailable")
+        models = json.loads(response.read())["models"]
+        if not isinstance(models, list):
+            raise ModelCallError("local Ollama model inventory is invalid")
+        for item in models:
+            if not isinstance(item, dict):
+                continue
+            name, size = item.get("name"), item.get("size")
+            if (
+                not isinstance(name, str)
+                or name not in {self.model, f"{self.model}:latest"}
+                or type(size) is not int
+                or size <= 64 * 1024**2
+                or item.get("remote_host")
+            ):
+                continue
+            if (
+                self.expected_digest is not None
+                and item.get("digest") != self.expected_digest
+            ):
+                raise ModelIdentityError(
+                    f"local Ollama model {self.model!r} changed digest"
+                )
+            return cast(dict[str, object], item)
+        raise ModelCallError(f"Ollama model {self.model!r} is not installed locally")
+
+    def identify(self, *, timeout: float) -> OllamaModelIdentity:
+        """Read the local model's canonical name and digest before a run."""
+        conn = HTTPConnection("127.0.0.1", port=self.port, timeout=timeout)
+        try:
+            item = self._find_local_model(conn)
+            return OllamaModelIdentity.model_validate(
+                {"name": item["name"], "digest": item["digest"]}
+            )
+        except (OSError, HTTPException, KeyError, TypeError, ValueError) as error:
+            raise ModelCallError(
+                "could not identify the installed Ollama model"
+            ) from error
+        finally:
+            conn.close()
 
     def complete(
         self,
@@ -90,18 +147,7 @@ class OllamaReasoner:
         deadline = monotonic() + timeout
         conn = HTTPConnection("127.0.0.1", port=self.port, timeout=timeout)
         try:
-            conn.request("GET", "/api/tags")
-            response = conn.getresponse()
-            if response.status != 200:
-                raise ModelCallError("local Ollama model inventory unavailable")
-            models = json.loads(response.read())["models"]
-            if not any(
-                item.get("name") in {self.model, f"{self.model}:latest"}
-                and item.get("size", 0) > 64 * 1024**2
-                and not item.get("remote_host")
-                for item in models
-            ):
-                raise ModelCallError("model is not installed locally")
+            self._find_local_model(conn)
             body = json.dumps(
                 {
                     "model": self.model,

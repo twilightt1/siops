@@ -6,6 +6,7 @@ from typing import Annotated
 import typer
 from pydantic import ValidationError
 
+from siops.agent.reasoning import ModelCallError, ModelIdentityError
 from siops.benchmark import (
     BenchmarkLabels,
     BenchmarkManifest,
@@ -25,6 +26,9 @@ def predict(
     output: Annotated[
         Path, typer.Argument(help="New directory for predictions and evidence.")
     ],
+    ollama_port: Annotated[
+        int, typer.Option(min=1, max=65535, help="Port on 127.0.0.1 for model arms.")
+    ] = 11434,
 ) -> None:
     """Replay the same case and telemetry conditions for each arm."""
     try:
@@ -38,7 +42,12 @@ def predict(
         raise typer.Exit(1) from None
     try:
         spec = BenchmarkManifest.model_validate_json(manifest.read_bytes())
-        predict_benchmark(spec, bundles, output)
+        predict_benchmark(spec, bundles, output, ollama_port=ollama_port)
+    except ModuleNotFoundError as error:
+        if error.name not in {"langgraph", "langsmith"}:
+            raise
+        typer.echo("Install SIOps with the agent extra to replay model arms.", err=True)
+        raise typer.Exit(1) from None
     except ValidationError as error:
         for problem in error.errors(
             include_input=False, include_context=False, include_url=False
@@ -46,7 +55,7 @@ def predict(
             location = ".".join(map(str, problem["loc"])) or "input"
             typer.echo(f"{location}: {problem['msg']}", err=True)
         raise typer.Exit(1) from None
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, ModelCallError, ModelIdentityError) as error:
         typer.echo(str(error), err=True)
         raise typer.Exit(1) from None
     typer.echo(str(output / "predictions.json"))

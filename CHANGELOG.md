@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0a18
+
+- Added local Ollama `llm-only` and `hybrid` arms to benchmark replay. The ledger stores model digests and evidence-checked conclusions. The scorer reports model outcomes and prompt/completion token totals alongside telemetry costs, and still reads 0.1 prediction ledgers.
+
 ## 0.1.0a17
 
 - Added `siops probe` to poll an HTTP endpoint and stream status outcomes directly to `siops watch` or `siops triage`.
