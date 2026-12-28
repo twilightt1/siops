@@ -1,0 +1,190 @@
+"""Probe detection, ground-truth separation and replay of investigated alerts."""
+
+import json
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from siops.alerts import ProbeOutcome, detect_alerts
+from siops.cli import app
+from siops.telemetry import ServiceId, TraceQuery
+from siops.telemetry.replay import ReplayReader
+from siops.triage import TriageRun, triage_probes
+
+_BASE = datetime(2026, 1, 1, tzinfo=UTC)
+_MONITOR = ServiceId(name="storefront")
+
+
+def _probe(second: int, status: int | None, name: str = "storefront") -> ProbeOutcome:
+    return ProbeOutcome(
+        observed_at=_BASE + timedelta(seconds=second),
+        status=status,
+        service=ServiceId(name=name),
+    )
+
+
+def _nanos(seconds: int) -> str:
+    return str((int(_BASE.timestamp()) + seconds) * 10**9)
+
+
+def _write_signal(
+    directory: Path,
+    signal: str,
+    resources: str,
+    scopes: str,
+    record_type: str,
+    rows: list[dict[str, object]],
+) -> None:
+    resource = {
+        "attributes": [{"key": "service.name", "value": {"stringValue": "cart"}}]
+    }
+    (directory / f"{signal}.jsonl").write_text(
+        json.dumps({resources: [{"resource": resource, scopes: [{record_type: rows}]}]})
+        + "\n",
+        encoding="utf-8",
+    )
+
+
+def test_groups_probe_failures_across_transients_gaps_and_recovery() -> None:
+    outcomes = [
+        _probe(0, 200),
+        _probe(1, 500),
+        _probe(1, 502, "other"),
+        _probe(2, 204),
+        _probe(3, None),
+        _probe(4, 500),
+        _probe(5, 500),
+        _probe(20, 200),
+        _probe(21, 200),
+        _probe(22, 500),
+        _probe(35, 500),
+    ]
+    (alert,) = detect_alerts(outcomes)
+    assert alert.service == _MONITOR
+    assert alert.first_failure_at == _probe(3, None).observed_at
+    assert alert.detected_at == _probe(4, None).observed_at
+    assert alert.recovered_at == _probe(21, None).observed_at
+
+    with pytest.raises(ValueError, match="must increase"):
+        detect_alerts([_probe(1, 500), _probe(1, 500)])
+    with pytest.raises(ValueError, match="must be ordered"):
+        detect_alerts([_probe(2, 500), _probe(1, 500)])
+
+
+def test_triage_cli_captures_label_free_window_and_replays(tmp_path: Path) -> None:
+    outcomes = [
+        _probe(second, 500 if 5 <= second <= 9 else 204) for second in range(14)
+    ]
+    probes = tmp_path / "probes.jsonl"
+    probes.write_text(
+        "\n".join(sample.model_dump_json() for sample in outcomes), encoding="utf-8"
+    )
+    source = tmp_path / "collector"
+    source.mkdir()
+    (source / "truth.json").write_text('{"culprit":"PRIVATE_EVALUATOR"}')
+    _write_signal(
+        source,
+        "metrics",
+        "resourceMetrics",
+        "scopeMetrics",
+        "metrics",
+        [
+            {
+                "name": "error_rate",
+                "gauge": {
+                    "dataPoints": [
+                        {"timeUnixNano": _nanos(t), "asDouble": 0.9 if t >= 6 else 0.1}
+                        for t in range(2, 12)
+                    ]
+                },
+            }
+        ],
+    )
+    _write_signal(
+        source,
+        "traces",
+        "resourceSpans",
+        "scopeSpans",
+        "spans",
+        [
+            {
+                "traceId": "a" * 32,
+                "spanId": f"{end:016x}",
+                "name": "operation",
+                "startTimeUnixNano": _nanos(9),
+                "endTimeUnixNano": _nanos(end),
+            }
+            for end in (10, 11)
+        ],
+    )
+    destination = tmp_path / "triage"
+    result = CliRunner().invoke(
+        app,
+        ["triage", str(probes), str(source), str(destination), "--window-seconds", "4"],
+    )
+    assert result.exit_code == 0, result.output
+    assert "PRIVATE_EVALUATOR" not in result.output
+    (entry,) = TriageRun.model_validate_json(result.stdout).entries
+    assert entry.status == "investigated"
+    assert entry.alert.detected_at == _probe(6, 500).observed_at
+    assert entry.investigation is not None
+    assert entry.investigation.candidates[0].service.name == "cart"
+    case = destination / entry.incident_id
+    assert not (case / "bundle" / "truth.json").exists()
+    assert (
+        len(
+            ReplayReader.from_bundle(case / "bundle")
+            .get_traces(TraceQuery(window=entry.window))
+            .records
+        )
+        == 1
+    )
+    replay = CliRunner().invoke(
+        app,
+        [
+            "agent",
+            str(case / "bundle"),
+            "--evidence-dir",
+            str(tmp_path / "replay"),
+            "--window-seconds",
+            "4",
+        ],
+    )
+    assert replay.exit_code == 0, replay.output
+    prediction = json.loads(replay.stdout)
+    assert (
+        prediction["candidates"]
+        == entry.investigation.model_dump(mode="json")["candidates"]
+    )
+    html = tmp_path / "report.html"
+    applied = CliRunner().invoke(app, ["report", str(destination), str(html)])
+    assert applied.exit_code == 0, applied.output
+    text = html.read_text(encoding="utf-8")
+    assert 'href="#alert-0001-call-1"' in text
+    assert "Verified" in text
+    assert "Trace dependencies" in text
+    assert "PRIVATE_EVALUATOR" not in text
+
+
+def test_defers_partial_windows_and_keeps_zero_alert_control(tmp_path: Path) -> None:
+    health = triage_probes(
+        [_probe(0, 500), _probe(1, 204)], tmp_path, tmp_path / "healthy"
+    )
+    assert not health.entries
+    partial = triage_probes(
+        [_probe(0, 204), _probe(4, 500), _probe(5, 500)],
+        tmp_path,
+        tmp_path / "partial",
+        window=timedelta(seconds=4),
+    )
+    assert partial.entries[0].status == "waiting_for_window"
+    assert not (tmp_path / "partial" / partial.entries[0].incident_id).exists()
+    missing = triage_probes(
+        [_probe(0, 204), _probe(4, 500), _probe(5, 500), _probe(9, 204)],
+        tmp_path,
+        tmp_path / "missing",
+        window=timedelta(seconds=4),
+    )
+    assert missing.entries[0].status == "missing_telemetry"

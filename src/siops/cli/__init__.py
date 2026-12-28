@@ -9,12 +9,16 @@ from .agent import investigate_agent
 from .capture import capture_otlp
 from .inspect import inspect_bundle
 from .investigate import investigate_bundle
+from .report import report_triage
+from .triage import triage_capture
 
 app = typer.Typer()
 app.command("inspect")(inspect_bundle)
 app.command("investigate")(investigate_bundle)
 app.command("agent")(investigate_agent)
 app.command("capture")(capture_otlp)
+app.command("triage")(triage_capture)
+app.command("report")(report_triage)
 
 
 @app.callback(invoke_without_command=True)

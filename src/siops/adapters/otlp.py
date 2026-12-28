@@ -171,10 +171,15 @@ def _logs(path: Path, window: TimeWindow) -> Iterator[LogRecord]:
         )
 
 
-def _traces(path: Path, window: TimeWindow) -> Iterator[TraceSpan]:
+def _traces(
+    path: Path, window: TimeWindow, *, completed_within_window: bool = False
+) -> Iterator[TraceSpan]:
     for service, span in _records(path, "resourceSpans", "scopeSpans", "spans"):
         start = _time(span["startTimeUnixNano"])
         if not window.contains(start):
+            continue
+        end = _time(span["endTimeUnixNano"])
+        if completed_within_window and end > window.end:
             continue
         attrs = _attributes(span.get("attributes", []))
         if span.get("status", {}).get("code") == 2:
@@ -183,7 +188,7 @@ def _traces(path: Path, window: TimeWindow) -> Iterator[TraceSpan]:
             service=service,
             source=_SOURCE,
             start=start,
-            end=_time(span["endTimeUnixNano"]),
+            end=end,
             name=span["name"],
             trace_id=span["traceId"],
             span_id=span["spanId"],
@@ -212,11 +217,22 @@ class OTLPFileReader:
     """Normalized view of a Collector export clipped to the observation window."""
 
     def __init__(
-        self, directory: Path, *, incident_id: str, window: TimeWindow
+        self,
+        directory: Path,
+        *,
+        incident_id: str,
+        window: TimeWindow,
+        completed_spans_only: bool = False,
     ) -> None:
         self._metrics = _load(directory / "metrics.jsonl", window, _metrics)
         self._logs = _load(directory / "logs.jsonl", window, _logs)
-        self._traces = _load(directory / "traces.jsonl", window, _traces)
+        self._traces = _load(
+            directory / "traces.jsonl",
+            window,
+            lambda path, window: _traces(
+                path, window, completed_within_window=completed_spans_only
+            ),
+        )
         signals = tuple(
             signal
             for signal, data in (
