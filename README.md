@@ -91,7 +91,10 @@ For probe-driven investigations, feed timestamped HTTP outcomes and local Collec
 ```sh
 uv run --extra lab siops triage ./probes.jsonl ./otlp ./triage-run
 uv run --extra lab siops report ./triage-run ./incident-report.html
+uv run siops verify ./triage-run
 ```
+
+Use `siops verify` to check a saved triage or watch directory in scripts. It checks the query artifact checksums, matches their metadata to the ledger, and validates candidate citations. It emits JSON and returns a nonzero exit code when evidence is missing, invalid or mismatched.
 
 Each line in the probe log carries a timezone-aware `observed_at`, a `service` identity object, and an HTTP `status` or `null` for transport failure. The default opens an alert after two consecutive 5xx or failed probes and closes it after two responses below 500. A gap longer than ten seconds resets a streak. The workflow uses 30 seconds of telemetry on either side of detection and five fixed queries. Run triage after the Collector has flushed the window.
 

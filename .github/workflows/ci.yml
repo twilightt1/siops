@@ -57,5 +57,7 @@ jobs:
           touch "$sample_dir/probes.jsonl"
           "${wheel_run[@]}" siops watch "$sample_dir/probes.jsonl" "$sample_dir" "$sample_dir/watch" --idle-timeout 0.1
           jq -e '.entries == []' "$sample_dir/watch/triage.json"
+          "${wheel_run[@]}" siops verify "$sample_dir/watch" > "$sample_dir/verified.json"
+          jq -e '.status == "verified" and .queries == 0' "$sample_dir/verified.json"
           "${wheel_run[@]}" siops report "$sample_dir/watch" "$sample_dir/watch.html"
           [[ $(<"$sample_dir/watch.html") == *"No alerts detected"* ]]

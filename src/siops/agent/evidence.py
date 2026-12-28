@@ -22,9 +22,10 @@ class EvidenceRef:
 
 
 class EvidenceStore:
-    def __init__(self, directory: Path) -> None:
+    def __init__(self, directory: Path, *, create: bool = True) -> None:
         self._directory = directory.resolve()
-        self._directory.mkdir(parents=True, exist_ok=True)
+        if create:
+            self._directory.mkdir(parents=True, exist_ok=True)
 
     def save(
         self, *, incident_id: str, signal: Signal, request: BaseModel, result: BaseModel

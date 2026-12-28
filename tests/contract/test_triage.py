@@ -181,6 +181,35 @@ def test_triage_cli_captures_label_free_window_and_replays(
     assert "Trace dependencies" in text
     assert "PRIVATE_EVALUATOR" not in text
 
+    verified = CliRunner().invoke(app, ["verify", str(destination)])
+    assert verified.exit_code == 0, verified.output
+    checked = json.loads(verified.stdout)
+    assert checked["verified_queries"] == checked["queries"] == 3
+    assert checked["issues"] == []
+
+    summary = destination / "triage.json"
+    original = summary.read_text()
+    modified = json.loads(original)
+    calls = modified["entries"][0]["investigation"]["calls"]
+    artifact_id = calls[0]["evidence"]["artifact_id"]
+    calls[0]["evidence"] = calls[1]["evidence"]
+    summary.write_text(json.dumps(modified))
+    swapped = CliRunner().invoke(app, ["verify", str(destination)])
+    assert swapped.exit_code == 1, swapped.output
+    assert json.loads(swapped.stdout)["issues"][0]["reason"] == "ledger_mismatch"
+
+    summary.write_text(original)
+    artifact = case / "evidence" / f"{artifact_id}.json"
+    artifact.write_text("{}")
+    corrupt = CliRunner().invoke(app, ["verify", str(destination)])
+    assert corrupt.exit_code == 1, corrupt.output
+    assert json.loads(corrupt.stdout)["issues"][0]["reason"] == "invalid"
+    artifact.unlink()
+    missing = CliRunner().invoke(app, ["verify", str(destination)])
+    assert missing.exit_code == 1, missing.output
+    assert json.loads(missing.stdout)["issues"][0]["reason"] == "missing"
+    assert not artifact.exists()
+
 
 def test_defers_partial_windows_and_keeps_zero_alert_control(tmp_path: Path) -> None:
     health = triage_probes(

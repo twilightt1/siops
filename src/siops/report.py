@@ -4,13 +4,12 @@ from collections.abc import Sequence
 from datetime import datetime
 from html import escape
 from pathlib import Path
-from re import fullmatch
 
-from siops.agent.evidence import EvidenceStore
 from siops.rca.rankers import build_dependencies
-from siops.telemetry import ServiceId, TimeWindow, TraceQuery
+from siops.telemetry import Availability, ServiceId, TimeWindow, TraceQuery
 from siops.telemetry.replay import ReplayReader
-from siops.triage import TriageEntry, TriageRun
+from siops.triage import TriageEntry
+from siops.verification import check_call_artifact, evidence_store, read_triage_run
 
 _STYLE = """
 :root{color-scheme:light;--ink:#15313b;--muted:#4d626b;--line:#d8e3e7;--accent:#085d54}
@@ -96,27 +95,26 @@ def _investigation(case: Path, entry: TriageEntry) -> str:
     report = entry.investigation
     if report is None:
         return ""
-    evidence = case / "evidence"
-    store = (
-        EvidenceStore(evidence)
-        if evidence.is_dir() and not evidence.is_symlink()
-        else None
-    )
-    checked: dict[str, tuple[str, int]] = {}
+    store = evidence_store(case / "evidence")
+    checked: dict[tuple[ServiceId, str], tuple[str, int]] = {}
     audit = []
     for call in report.calls:
         artifact = call.evidence
-        state = "Missing"
-        if artifact is not None and store is not None:
-            try:
-                store.load(artifact)
-                state = "Verified"
-            except FileNotFoundError:
-                pass
-            except (OSError, ValueError):
-                state = "Unable to verify"
+        issue = check_call_artifact(store, entry.incident_id, call)
+        state = (
+            "Verified"
+            if issue is None
+            else "Missing"
+            if issue == "missing"
+            else "Unable to verify"
+        )
         if artifact is not None:
-            checked[artifact.artifact_id] = (state, call.number)
+            citation = (
+                "Unable to verify"
+                if call.late or call.status != Availability.OK
+                else state
+            )
+            checked[(call.service, artifact.artifact_id)] = (citation, call.number)
         audit.append(
             (
                 f'<span id="{entry.incident_id}-call-{call.number}">{call.number}</span>',
@@ -132,7 +130,9 @@ def _investigation(case: Path, entry: TriageEntry) -> str:
     for candidate in report.candidates:
         links = []
         for ref in candidate.evidence:
-            state, number = checked.get(ref.artifact_id, ("Missing", 0))
+            state, number = checked.get(
+                (candidate.service, ref.artifact_id), ("Missing", 0)
+            )
             if state == "Verified":
                 links.append(
                     f'<a href="#{entry.incident_id}-call-{number}">Query {number}</a>'
@@ -159,22 +159,12 @@ def _investigation(case: Path, entry: TriageEntry) -> str:
 
 def render_triage_report(run_dir: Path, destination: Path) -> Path:
     """Export an offline HTML overview with checksum-backed evidence references."""
-    summary = run_dir / "triage.json"
-    if summary.is_symlink():
-        raise ValueError("triage summary must be a local file")
-    run = TriageRun.model_validate_json(summary.read_bytes())
+    run = read_triage_run(run_dir)
     sections = []
     nav = []
-    for index, entry in enumerate(run.entries, 1):
+    for entry in run.entries:
         case_id = entry.incident_id
-        if (
-            fullmatch(r"alert-[0-9]{4,}", case_id) is None
-            or case_id != f"alert-{index:04d}"
-        ):
-            raise ValueError("invalid triage incident ID")
         case = run_dir / case_id
-        if case.is_symlink():
-            raise ValueError("triage incident must be a local directory")
         end = entry.alert.recovered_at
         state = escape(entry.status.replace("_", " ").capitalize())
         nav.append(f'<a href="#{case_id}">{case_id}</a>')
