@@ -7,7 +7,13 @@ from random import Random
 from statistics import mean, median, quantiles
 from typing import Annotated, Literal, Self
 
-from pydantic import Field, StringConstraints, model_validator
+from pydantic import (
+    Field,
+    SerializerFunctionWrapHandler,
+    StringConstraints,
+    model_serializer,
+    model_validator,
+)
 
 from siops.agent.investigation import DEFAULT_LOG_CONTAINS, InvestigationReport, Policy
 from siops.agent.priorities import ServiceSelection
@@ -33,6 +39,19 @@ class ReplayCondition(TelemetryModel):
     mask_percent: Annotated[int, Field(strict=True, ge=0, le=100)] = 0
     seeds: Annotated[tuple[int, ...], Field(min_length=1)] = (0,)
     drop: tuple[Signal, ...] = ()
+    queries: Count | None = None
+
+    def query_budget(self, default: int) -> int:
+        return default if self.queries is None else self.queries
+
+    @model_serializer(mode="wrap")
+    def _serialize_condition(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> dict[str, object]:
+        values: dict[str, object] = handler(self)
+        if self.queries is None:
+            values.pop("queries", None)
+        return values
 
     @model_validator(mode="after")
     def _check_condition(self) -> Self:
@@ -227,6 +246,10 @@ class PredictionLedger(TelemetryModel):
             for arm in self.manifest.arms
         }
         arms = {arm.name: arm for arm in self.manifest.arms}
+        query_budgets = {
+            condition.name: condition.query_budget(self.manifest.queries)
+            for condition in self.manifest.conditions
+        }
         reasoners = {
             arm.name: arm.reasoner
             for arm in arms.values()
@@ -258,7 +281,7 @@ class PredictionLedger(TelemetryModel):
                     or row.report.min_score_margin != arm.min_score_margin
                     or row.report.log_contains != arm.log_contains
                     or row.report.scheduler != arm.scheduler
-                    or row.cost.queries > self.manifest.queries
+                    or row.cost.queries > query_budgets[row.condition]
                 ):
                     raise ValueError(f"invalid agent report for {key}")
                 if arm.reasoner is None:

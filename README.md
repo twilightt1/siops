@@ -157,6 +157,26 @@ Share `benchmark.json` and `bundles/` with the prediction runner. Keep
 IDs. Pass `--case-map ./prepared/evaluator/case-map.json` to a fresh
 preparation to reuse the same inputs and IDs.
 
+### Compare query budgets
+
+Set `queries` on each replay condition to override the manifest default for
+all agent arms in that condition. Keep the mask and seed fixed to compare
+budgets on the same observations. For a masked budget sweep, use conditions
+like these in your manifest.
+
+```json
+[
+  {"name": "mask30-q0", "mask_percent": 30, "seeds": [4101], "queries": 0},
+  {"name": "mask30-q3", "mask_percent": 30, "seeds": [4101], "queries": 3},
+  {"name": "mask30-q5", "mask_percent": 30, "seeds": [4101], "queries": 5},
+  {"name": "mask30-q10", "mask_percent": 30, "seeds": [4101], "queries": 10}
+]
+```
+
+The score report includes the configured cap and actual query counts.
+A zero-query agent uses no telemetry calls. Snapshot arms still read
+the available snapshot and report their own query counts.
+
 ### Build a manifest from your bundles
 
 Run `siops benchmark predict` with the `lab` extra and a label-free manifest. Store

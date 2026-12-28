@@ -160,7 +160,6 @@ def _model_workflows(
 
 def _investigate(
     arm: Arm,
-    manifest: BenchmarkManifest,
     metadata: Incident,
     reader: _CountedReader,
     reference: TimeWindow,
@@ -168,6 +167,9 @@ def _investigate(
     evidence: Path,
     workflow: InvestigationWorkflow | None,
     scheduler: QueryScheduler | None,
+    *,
+    max_queries: int,
+    timeout_seconds: float,
 ) -> tuple[InvestigationReport | Investigation, ReasonedConclusion | None]:
     if isinstance(arm, AgentArm):
         inventory = reader.get_services().records
@@ -178,8 +180,8 @@ def _investigate(
             metadata,
             inventory,
             store,
-            max_queries=manifest.queries,
-            timeout_seconds=manifest.timeout_seconds,
+            max_queries=max_queries,
+            timeout_seconds=timeout_seconds,
             as_of=incident.end,
         )
         if workflow is not None:
@@ -259,6 +261,7 @@ def predict_benchmark(
             if inventory.status is Availability.UNAVAILABLE:
                 raise ValueError(f"service inventory is unavailable for {case.id}")
             for condition in manifest.conditions:
+                query_budget = condition.query_budget(manifest.queries)
                 for seed in condition.seeds:
                     replay = source
                     if condition.mask_percent:
@@ -287,7 +290,6 @@ def predict_benchmark(
                         started = monotonic()
                         report, conclusion = _investigate(
                             arm,
-                            manifest,
                             metadata,
                             reader,
                             reference,
@@ -295,6 +297,8 @@ def predict_benchmark(
                             evidence,
                             workflows.get(arm.name),
                             scheduler,
+                            max_queries=query_budget,
+                            timeout_seconds=manifest.timeout_seconds,
                         )
                         rows.append(
                             Prediction(

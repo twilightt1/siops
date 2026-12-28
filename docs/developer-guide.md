@@ -96,7 +96,11 @@ traces.
 
 Each condition can combine `mask_percent` and `seeds` with a `drop` list of
 whole signals such as `["logs", "traces"]`. Each arm sees the same mask for a
-given case, condition and seed. Agent arms accept an ordered `priorities` list
+given case, condition and seed. Conditions can also override the global
+`queries` budget for agent arms, including a budget of zero. Use identical
+mask settings, seeds and windows across conditions to evaluate a budget sweep.
+Snapshot arms read the available snapshot under every condition.
+Agent arms accept an ordered `priorities` list
 of unambiguous service names or full service identities, plus the deterministic
 `policy` and optional `preserve_metric_attributes`. Set `explore_services` to
 give two agent arms the same initial sequence of distinct service metrics

@@ -47,7 +47,7 @@ def _run_header(run: BenchmarkRunInfo) -> str:
         ("Incidents", f"{run.cases:,}"),
         ("Window limit per side", f"{run.window_seconds:g} s"),
         (
-            "Agent budget per run",
+            "Default agent budget per replay",
             f"{run.queries:,} queries / {run.timeout_seconds:g} s",
         ),
         ("Prediction version", run.siops_version),
@@ -196,7 +196,7 @@ def _transitions(comparisons: list[PairedComparison], condition: str) -> str:
     return f"<details><summary>Paired changes</summary>{changes}</details>"
 
 
-def _condition_metadata(condition: ReplayCondition) -> str:
+def _condition_metadata(condition: ReplayCondition, default_queries: int) -> str:
     seeds = ", ".join(str(seed) for seed in condition.seeds)
     dropped = ", ".join(signal.value for signal in condition.drop) or "None"
     return (
@@ -204,6 +204,9 @@ def _condition_metadata(condition: ReplayCondition) -> str:
         + _definition("Requested mask", f"{condition.mask_percent}%")
         + _definition("Seeds", seeds)
         + _definition("Dropped modalities", dropped)
+        + _definition(
+            "Agent query budget", f"{condition.query_budget(default_queries):,}"
+        )
         + "</dl>"
     )
 
@@ -236,7 +239,11 @@ def render_benchmark_report(evaluation: BenchmarkEvaluation, destination: Path) 
     )
     sections = []
     for name, rows in summaries.items():
-        metadata = _condition_metadata(conditions[name]) if name in conditions else ""
+        metadata = (
+            _condition_metadata(conditions[name], run.queries)
+            if run is not None and name in conditions
+            else ""
+        )
         paired = _transitions(comparisons[name], name) if comparisons[name] else ""
         sections.append(
             f'<section id="condition-{escape(name)}"><h2 class="condition-heading">{escape(name)}</h2>'

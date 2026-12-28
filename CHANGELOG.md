@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0a28
+
+- Added per-condition agent query budgets for replaying multiple budgets against the same incidents and masks. Benchmark scoring validates each cap and HTML reports show the configured and actual query counts.
+
 ## 0.1.0a27
 
 - Added a Python SDK extension point for selecting the next telemetry query. Each benchmark replay creates its own registered scheduler and preserves the query scope, budget, evidence, and ranking behavior.

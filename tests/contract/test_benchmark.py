@@ -135,6 +135,75 @@ def test_replay_then_score_uses_separate_inputs_and_keeps_pairs(
     assert invalid.exit_code == 1 and "one entry per benchmark case" in invalid.stderr
 
 
+def test_query_budget_overrides_preserve_mask_and_enforce_caps(
+    tmp_path: Path, benchmark_bundles: Path
+) -> None:
+    mask = {"mask_percent": 50, "seeds": [11, 22]}
+    manifest = {
+        "cases": [{"id": "case-001"}],
+        "conditions": [
+            {"name": "inherited", **mask},
+            {"name": "zero", **mask, "queries": 0},
+            {"name": "wide", **mask, "queries": 2},
+        ],
+        "arms": [
+            {"name": "fixed", "mode": "agent"},
+            {"name": "snapshot", "mode": "snapshot"},
+        ],
+        "queries": 1,
+    }
+    spec = tmp_path / "spec.json"
+    spec.write_text(json.dumps(manifest))
+    runner = CliRunner()
+    output = tmp_path / "results"
+    prediction = runner.invoke(
+        app, ["benchmark", "predict", str(spec), str(benchmark_bundles), str(output)]
+    )
+    assert prediction.exit_code == 0, prediction.output
+    path = output / "predictions.json"
+    ledger = json.loads(path.read_text())
+    assert "queries" not in ledger["manifest"]["conditions"][0]
+
+    by_key = {
+        (row["condition"], row["seed"], row["arm"]): row
+        for row in ledger["predictions"]
+    }
+    for seed in (11, 22):
+        (inherited,) = by_key["inherited", seed, "fixed"]["report"]["calls"]
+        wide = by_key["wide", seed, "fixed"]["report"]["calls"]
+        assert len(wide) == 2
+        for field in ("signal", "service", "window", "status", "evidence"):
+            assert wide[0][field] == inherited[field]
+        zero = by_key["zero", seed, "fixed"]
+        assert zero["report"]["calls"] == [] and zero["report"]["abstained"]
+        assert all(count == 0 for count in zero["cost"].values())
+        assert (
+            by_key["zero", seed, "snapshot"]["cost"]
+            == by_key["wide", seed, "snapshot"]["cost"]
+        )
+
+    labels = tmp_path / "labels.json"
+    labels.write_text(
+        '{"cases":[{"id":"case-001","services":[{"name":"inventory","namespace":"shop"}]}]}'
+    )
+    score_args = ["benchmark", "score", str(path), str(labels)]
+    score = runner.invoke(app, score_args)
+    assert score.exit_code == 0, score.output
+    scores = tmp_path / "scores.json"
+    scores.write_text(score.stdout)
+    report = tmp_path / "report.html"
+    result = runner.invoke(app, ["benchmark", "report", str(scores), str(report)])
+    assert result.exit_code == 0, result.output
+    html = report.read_text()
+    for budget in (0, 1, 2):
+        assert f"<dt>Agent query budget</dt><dd>{budget}</dd>" in html
+
+    ledger["manifest"]["conditions"][2]["queries"] = 1
+    path.write_text(json.dumps(ledger))
+    invalid = runner.invoke(app, score_args)
+    assert invalid.exit_code == 1 and "invalid agent report" in invalid.stderr
+
+
 def test_replay_shares_exploration_prefix_before_adaptive_followup(
     tmp_path: Path, benchmark_bundles: Path
 ) -> None:
