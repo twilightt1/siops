@@ -9,6 +9,33 @@ The four-service [OpenTelemetry comparison](otel_trace_fallback.md) covered the 
 - The native order is Cart, Currency, Flagd, Frontend, Product Catalog and Recommendation. Score the native order as the primary comparison. Also run all six cyclic rotations, with no change to masks, telemetry or detector. Each service appears once in each position for a given incident and mask. This sensitivity analysis exposes the cost of taking the fifth slot away from a previously unqueried service. The primary order and rotations do not use the culprit label.
 - Score full telemetry and masks 4101–4105 separately. The same mask applies across all methods and rotations within an incident. A nominal 30% mask hides five of eighteen cells, or 27.8%. After persisting predictions, join with evaluator-only labels. Count abstentions and missed detections as incorrect. Report Top-1, MRR, paired rescues and harms, ranks emitted and whether a culprit query received an `ok` response. Report the rotations by the culprit's metric position as well as in aggregate. The native results come from eight incident episodes. Neither repeated masks nor rotations add independent incidents.
 
+## Native order
+
+The two-failure detector matched all eight sustained incidents and alerted on four transient controls. Its median detection delay was 1.38 s. The three-failure threshold also matched all eight sustained incidents, with zero false alerts and a median delay of 2.00 s. The RCA comparison uses the locked two-failure threshold.
+
+| Policy | Full Top-1 | Full MRR | Masked Top-1 | Masked MRR | Masked culprit queried / ok | Masked rescues / harms vs fixed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fixed | 8/8 | 1.0000 | 28/40 | 0.7000 | 40 / 28 | 0 / 0 |
+| Trace-challenger | 8/8 | 1.0000 | 28/40 | 0.7000 | 40 / 28 | 0 / 0 |
+| Trace-fallback | 8/8 | 1.0000 | 22/40 | 0.5500 | 30 / 22 | 2 / 8 |
+
+Trace-challenger used the fifth call for Product Catalog metrics in every native replay. Trace-fallback redirected 16 of 40 masked fifth calls to traces. It rescued two Cart rankings at its first metric position and harmed eight Product Catalog rankings at its fifth. In all eight harms, fixed read the culprit's metrics successfully. Seven replacement trace calls returned usable telemetry from another service. One was unavailable. Leaving out any one incident still leaves fallback two to seven correct rankings behind fixed across the remaining 35 masked rows.
+
+## Rotating the service order
+
+| Culprit metric position | Fixed full Top-1 | Challenger full Top-1 | Fallback full Top-1 | Fixed masked Top-1 | Challenger masked Top-1 | Fallback masked Top-1 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| First four | 32/32 | 32/32 | 32/32 | 112/160 | 112/160 | 131/160 |
+| Fifth | 8/8 | 4/8 | 4/8 | 28/40 | 21/40 | 10/40 |
+| Sixth | 0/8 | 0/8 | 0/8 | 0/40 | 0/40 | 0/40 |
+| All rotations | 40/48 | 36/48 | 36/48 | 140/240 | 133/240 | 141/240 |
+
+MRR equals each Top-1 rate in this study because every ranked culprit was first. With full telemetry, the rotating trace policies each lost four correct rankings versus fixed. Under masks, trace-challenger rescued zero and harmed seven. Trace-fallback rescued 19 and harmed 18. All 19 rescues had unavailable culprit metrics among the first four calls and positive trace evidence on the fifth. All 18 harms gave up the first metric query to the culprit. The three policies emitted 234, 234 and 231 rankings on the 240 masked rows, respectively. Each ran exactly five queries per detected incident. Repeated reads of the same service and signal produced matching statuses and evidence IDs across policies and rotations.
+
+The native and rotated results measure order sensitivity on the same six-service cohort. They support keeping the fixed schedule as the default. The full and masked rows come from the same eight episodes. The expanded workload also changes the traffic mix, so a direct comparison with the earlier four-service cohort cannot isolate the effect of inventory size.
+
+[Per-replay ranking and acquisition results](https://github.com/twilightt1/siops/releases/download/v0.1.0a6/otel-query-coverage-results.json) · [Detection scorecard](https://github.com/twilightt1/siops/releases/download/v0.1.0a6/otel-expanded-detection-results.json)
+
 ## Reproduce
 
 ```sh
@@ -19,3 +46,5 @@ uv run --locked --extra lab python benchmarks/otel_rca_factorial.py inventory-st
 ```
 
 The runner writes all prediction ledgers before reading the evaluator labels. It scores each rotation separately and writes the pooled sensitivity table in `inventory/results.json`. Rotation 0 uses the native service order.
+
+Each session produced about 59 MiB of trace data in the measured run. The local reader accepts up to 64 MiB per uncompressed signal file.

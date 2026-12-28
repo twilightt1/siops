@@ -66,6 +66,8 @@ Open `incident-report.html` locally. Candidate links point to the saved query le
 
 Pass `crossover` as the last argument to `validate.sh` to start Product Catalog and its database on each stack. The crossover probes both paths during each episode and alternates the fault target. It takes about eleven minutes after startup. See the [crossover protocol](../../benchmarks/otel_demo_crossover.md).
 
+Pass `expanded` to add Currency and Recommendation on each stack. Their storefront requests produce telemetry and write separate workload records. Use the [expanded query-budget protocol](../../benchmarks/otel_query_coverage.md) to replay the native service order and its rotations.
+
 ### Watch the incident as it happens
 
 With the local compose stack running, start the probe recorder and attach the watcher to its append-only log.

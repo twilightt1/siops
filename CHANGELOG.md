@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0a6
+
+- Added a six-service OpenTelemetry fixture and a reproducible five-query comparison across native and rotated service order.
+- Added a runnable ranker extension example, Python type information for SDK users, and a GitHub reproduction report form.
+
+With masks and the native order, fixed and trace-challenger reached 28/40 Top-1. Trace-fallback reached 22/40, with two rescues and eight harms versus fixed. The fixed policy remains the default.
+
 ## 0.1.0a5
 
 - Added the opt-in `trace-fallback` policy. The final query can target one service with explicitly unavailable metrics. The five-call budget and fixed default are unchanged.
