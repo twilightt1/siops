@@ -174,6 +174,44 @@ def test_log_and_trace_predicates_keep_service_identity_and_source_timing(
     )
 
 
+def test_null_log_message_preserves_record_and_search_semantics(
+    case_directory: Path, tmp_path: Path
+) -> None:
+    path = case_directory / "logs.parquet"
+    pq.write_table(
+        pa.table(
+            {
+                "timestamp": [MARKER - 1, MARKER],
+                "container_name": ["frontend", "frontend"],
+                "message": [None, "cache miss"],
+            }
+        ),
+        path,
+    )
+    reader = load_re2_ob_case(
+        case_directory, incident_id=INCIDENT_ID, window_seconds=2
+    ).reader
+    bundle = export_re2_ob_bundle(
+        case_directory, tmp_path / "opaque", incident_id=INCIDENT_ID, window_seconds=2
+    )
+    replay = ReplayReader.from_bundle(bundle)
+    window = TimeWindow(
+        start=CENTER - timedelta(seconds=2), end=CENTER + timedelta(seconds=2)
+    )
+    request = LogQuery(window=window, service=FRONTEND)
+    raw, observed = reader.search_logs(request), replay.search_logs(request)
+    first, second = raw.records
+    assert observed.records == raw.records
+    assert first.body == "" and first.attributes == {"rcaeval.message_missing": True}
+    assert second.body == "cache miss" and not second.attributes
+    search = LogQuery(window=window, service=FRONTEND, contains="cache miss")
+    assert (
+        reader.search_logs(search).records
+        == replay.search_logs(search).records
+        == (second,)
+    )
+
+
 def test_label_is_evaluator_only_and_missing_file_is_unavailable(
     case_directory: Path,
 ) -> None:

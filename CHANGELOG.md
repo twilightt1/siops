@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a25
+
+- Added `siops benchmark fetch-rcaeval` to download a pinned public Parquet cohort, verify source digests, and record an evaluator-only receipt that preparation checks.
+- Preserved RCAEval log records with missing message bodies by carrying a missing-message attribute through replay.
+
 ## 0.1.0a24
 
 - Added standalone HTML benchmark reports for ranking quality, query costs, local model usage, and paired outcomes. New score files carry the replay settings and pinned model identities needed to interpret the report.

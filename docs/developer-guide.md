@@ -45,6 +45,13 @@ Run the [local checks](../README.md#development-checks) after making a change. F
 
 ## Benchmark replay
 
+Use `fetch_rcaeval_source` from `siops.benchmark_rcaeval_source` to fetch a
+supported cohort from a pinned Hugging Face commit without the lab extra.
+It stages the required files, verifies upstream Git object IDs or LFS
+SHA-256 digests, and records per-file SHA-256 values in `rcaeval-source.json`.
+Keep the fetched source directory on the evaluator side. Preparation checks
+the receipt when present and preserves it under `evaluator/`.
+
 Use `prepare_rcaeval_benchmark` and `RCAEvalDataset` from
 `siops.benchmark_prepare` with the lab extra to create a benchmark from
 extracted RCAEval Parquet cases. The SDK writes a new directory with the

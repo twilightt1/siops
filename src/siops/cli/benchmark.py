@@ -21,10 +21,44 @@ from siops.benchmark_prepare import (
     prepare_rcaeval_benchmark,
 )
 from siops.benchmark_rcaeval import ExportRanking, export_rcaeval_predictions
+from siops.benchmark_rcaeval_source import (
+    DEFAULT_RCAEVAL_REVISION,
+    fetch_rcaeval_source,
+)
 from siops.benchmark_report import render_benchmark_report
 from siops.benchmark_selective import risk_coverage
 
 app = typer.Typer(help="Replay and score known-incident RCA benchmarks.")
+
+
+@app.command("fetch-rcaeval")
+def fetch_rcaeval(
+    output: Annotated[
+        Path, typer.Argument(help="New evaluator-side source directory.")
+    ],
+    dataset: Annotated[
+        RCAEvalDataset, typer.Option(help="RCAEval cohort to download.")
+    ],
+    revision: Annotated[
+        str, typer.Option(help="Full Hugging Face dataset commit SHA.")
+    ] = DEFAULT_RCAEVAL_REVISION,
+    limit: Annotated[
+        int | None,
+        typer.Option(min=1, help="Case limit for a quick installation check."),
+    ] = None,
+    jobs: Annotated[int, typer.Option(min=1)] = 4,
+) -> None:
+    """Fetch a pinned public RCAEval cohort and verify its source files."""
+    try:
+        receipt = fetch_rcaeval_source(
+            output, dataset=dataset, revision=revision, limit=limit, jobs=jobs
+        )
+    except (OSError, ValueError) as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from None
+    typer.echo(
+        f"{output} ({len(receipt.cases):,} verified cases at {receipt.revision})"
+    )
 
 
 @app.command("prepare-rcaeval")

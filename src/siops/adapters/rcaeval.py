@@ -435,11 +435,13 @@ class _RCAEvalReader:
                 ds.field("message"), pattern=request.contains
             )
         for row in _rows(source, _LOG_COLUMNS, predicate):
+            message = cast(str | None, row["message"])
             yield LogRecord(
                 service=self._service(cast(str, row["container_name"])),
                 source=self.source,
                 timestamp=_EPOCH + cast(int, row["timestamp"]) * _SECOND,
-                body=cast(str, row["message"]),
+                body=message if message is not None else "",
+                attributes={"rcaeval.message_missing": True} if message is None else {},
             )
 
     def get_traces(self, request: TraceQuery) -> QueryResult[TraceSpan]:

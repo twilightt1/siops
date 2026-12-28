@@ -108,6 +108,7 @@ jobs:
               "inventory_cpu": [1.0] * 8 + [50.0] * 8,
           }), case / "metrics.parquet")
           PY
+          "${wheel_run[@]}" siops benchmark fetch-rcaeval --help
           "${wheel_run[@]}" siops benchmark prepare-rcaeval "$sample_dir/rcaeval" "$sample_dir/prepared" --dataset re2-ob --window-seconds 8
           jq '.arms += [{"name":"graph","mode":"snapshot","ranker":"graph"}]' "$sample_dir/prepared/benchmark.json" > "$sample_dir/benchmark.json"
           "${wheel_run[@]}" siops benchmark predict "$sample_dir/benchmark.json" "$sample_dir/prepared/bundles" "$sample_dir/benchmark"

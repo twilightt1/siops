@@ -9,7 +9,7 @@ The [research report](https://github.com/twilightt1/siops/blob/v0.1.0a8/docs/res
 From a Python 3.11 or 3.12 virtual environment, install the release wheel with the telemetry tools.
 
 ```sh
-python -m pip install 'siops[lab] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a24/siops-0.1.0a24-py3-none-any.whl'
+python -m pip install 'siops[lab] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a25/siops-0.1.0a25-py3-none-any.whl'
 siops --version
 ```
 
@@ -19,7 +19,7 @@ Download the small sample generator for this release to try the CLI from any dir
 
 ```sh
 sample_dir=$(mktemp -d)
-curl -fsSL https://raw.githubusercontent.com/twilightt1/siops/v0.1.0a24/examples/make_sample_bundle.py \
+curl -fsSL https://raw.githubusercontent.com/twilightt1/siops/v0.1.0a25/examples/make_sample_bundle.py \
   -o "$sample_dir/make_sample_bundle.py"
 python "$sample_dir/make_sample_bundle.py" "$sample_dir/sample"
 siops inspect "$sample_dir/sample" --seed 4101
@@ -120,19 +120,27 @@ The LangGraph workflow sends compact comparisons to the local model and checks e
 
 ## Benchmark replay
 
-To prepare a known-incident benchmark from local [RCAEval Parquet
-cases](https://huggingface.co/datasets/phamquiluan/RCAEval#layout), pass the
-directory containing the extracted case folders.
+Use the wheel with the `lab` extra from the quickstart. To try the pipeline
+with two real cases, fetch a small subset of the pinned [RCAEval Parquet
+source](https://huggingface.co/datasets/phamquiluan/RCAEval/tree/8b6c06a7a15bcecdbf70b611a13b789c5925dc17).
 
 ```sh
+siops benchmark fetch-rcaeval ./rcaeval-parquet --dataset re2-ob --limit 2
 siops benchmark prepare-rcaeval ./rcaeval-parquet ./prepared --dataset re2-ob --jobs 4
 siops benchmark predict ./prepared/benchmark.json ./prepared/bundles ./benchmark-run
 siops benchmark score ./benchmark-run/predictions.json ./prepared/evaluator/labels.json > scores.json
+siops benchmark report ./scores.json ./benchmark.html
 ```
 
-The command accepts `re2-ob`, `re2-ss`, and `re3-ss`. With the `lab` extra it
-uses the recorded injection time and exports 60 seconds on each side by
-default. Set `--window-seconds` to change this cap. Telemetry gaps already
+Omit `--limit` to fetch the whole cohort. The pinned RE2-OB inputs occupy
+about 923 MB. The download verifies source sizes and upstream digests and
+writes a receipt. Preparation verifies the received files again and keeps
+the receipt with the evaluator inputs. Use `--revision` with a full dataset
+commit SHA to choose another revision. If you have extracted case folders
+locally, start at `prepare-rcaeval`.
+
+Both commands accept `re2-ob`, `re2-ss`, and `re3-ss`. Preparation uses the
+recorded injection time and exports 60 seconds on each side by default. Set `--window-seconds` to change this cap. Telemetry gaps already
 present in the source remain part of the benchmark. The generated manifest
 runs fixed and adaptive policies with full telemetry and one nominal 30%
 mask. Edit the public manifest to change the arms or replay conditions.

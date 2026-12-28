@@ -3,7 +3,6 @@
 from collections.abc import Iterable
 from concurrent.futures import ProcessPoolExecutor
 from datetime import UTC, datetime, timedelta
-from enum import StrEnum
 from functools import partial
 from hashlib import file_digest
 from pathlib import Path
@@ -11,7 +10,7 @@ from tempfile import TemporaryDirectory
 from typing import Annotated, Literal, Self
 from uuid import uuid4
 
-from pydantic import Field, StringConstraints, model_validator
+from pydantic import Field, model_validator
 
 from siops.agent.investigation import Policy
 from siops.benchmark import (
@@ -24,18 +23,16 @@ from siops.benchmark import (
     Identifier,
     ReplayCondition,
 )
-from siops.telemetry import Signal, TimeWindow
+from siops.benchmark_rcaeval_source import (
+    RCAEVAL_MARKER,
+    RCAEVAL_SIGNAL_FILES,
+    RCAEVAL_SOURCE_RECEIPT,
+    RCAEvalSourceReceipt,
+    SourceName,
+)
+from siops.benchmark_rcaeval_source import RCAEvalDataset as RCAEvalDataset
+from siops.telemetry import TimeWindow
 from siops.telemetry.models import TelemetryModel
-
-_SIGNALS = tuple(f"{signal.value}.parquet" for signal in Signal)
-_MARKER = "inject_time.txt"
-SourceName = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9_-]*$")]
-
-
-class RCAEvalDataset(StrEnum):
-    RE2_OB = "re2-ob"
-    RE2_SS = "re2-ss"
-    RE3_SS = "re3-ss"
 
 
 class RCAEvalSourceCase(TelemetryModel):
@@ -45,13 +42,13 @@ class RCAEvalSourceCase(TelemetryModel):
 
     @model_validator(mode="after")
     def _check_files(self) -> Self:
-        if _MARKER not in self.files or not any(
-            name in self.files for name in _SIGNALS
+        if RCAEVAL_MARKER not in self.files or not any(
+            name in self.files for name in RCAEVAL_SIGNAL_FILES
         ):
             raise ValueError(
                 "a case map needs an event marker and at least one telemetry file"
             )
-        if self.files.keys() - {_MARKER, *_SIGNALS}:
+        if self.files.keys() - {RCAEVAL_MARKER, *RCAEVAL_SIGNAL_FILES}:
             raise ValueError("case map contains unexpected source files")
         return self
 
@@ -74,9 +71,9 @@ class RCAEvalCaseMap(TelemetryModel):
 
 def _source_fingerprints(case_dir: Path) -> dict[str, str]:
     hashes = {}
-    for name in (_MARKER, *_SIGNALS):
+    for name in (RCAEVAL_MARKER, *RCAEVAL_SIGNAL_FILES):
         path = case_dir / name
-        if not path.exists() and not path.is_symlink() and name != _MARKER:
+        if not path.exists() and not path.is_symlink() and name != RCAEVAL_MARKER:
             continue
         if not path.is_file():
             raise ValueError(f"expected an RCAEval source file: {path}")
@@ -126,7 +123,7 @@ def _prepare_one(
     if actual != case.files:
         raise ValueError(f"RCAEval inputs differ from the case map for {case.source}")
     onset = datetime.fromtimestamp(
-        int((case_dir / _MARKER).read_text(encoding="utf-8").strip()), tz=UTC
+        int((case_dir / RCAEVAL_MARKER).read_text(encoding="utf-8").strip()), tz=UTC
     )
     half = timedelta(seconds=seconds)
     window = TimeWindow(start=onset - half, end=onset + half)
@@ -190,6 +187,28 @@ def prepare_rcaeval_benchmark(
     if index.dataset != dataset:
         raise ValueError("the case map belongs to a different RCAEval dataset")
 
+    receipt_path = source / RCAEVAL_SOURCE_RECEIPT
+    receipt = None
+    if receipt_path.exists() or receipt_path.is_symlink():
+        if receipt_path.is_symlink() or not receipt_path.is_file():
+            raise ValueError("expected a regular RCAEval source receipt file")
+        receipt = RCAEvalSourceReceipt.model_validate_json(receipt_path.read_bytes())
+        case_names = {case.source for case in index.cases}
+        if receipt.dataset != dataset or (
+            case_map is None and set(receipt.cases) != case_names
+        ):
+            raise ValueError(
+                "RCAEval source receipt does not match the requested cohort"
+            )
+        for source_case in index.cases:
+            files = receipt.cases.get(source_case.source, {})
+            if source_case.files != {
+                name: entry.sha256 for name, entry in files.items()
+            }:
+                raise ValueError(
+                    f"RCAEval inputs differ from the source receipt for {source_case.source}"
+                )
+
     with TemporaryDirectory(prefix=".rcaeval-", dir=output.parent) as work:
         staging = Path(work) / "prepared"
         bundles = staging / "bundles"
@@ -219,6 +238,10 @@ def prepare_rcaeval_benchmark(
             (evaluator / "case-map.json", index),
         ):
             path.write_text(document.model_dump_json(indent=2) + "\n", encoding="utf-8")
+        if receipt is not None:
+            (evaluator / RCAEVAL_SOURCE_RECEIPT).write_text(
+                receipt.model_dump_json(indent=2) + "\n", encoding="utf-8"
+            )
         if output.exists() or output.is_symlink():
             raise FileExistsError(output)
         staging.rename(output)
