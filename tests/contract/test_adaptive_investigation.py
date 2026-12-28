@@ -312,7 +312,7 @@ def test_offline_cli_can_use_a_reference_ending_before_the_incident(
             ],
         )
         assert failure.exit_code == 2, failure.output
-        assert "reference-end" in failure.output
+        assert "timezone-aware timestamp" in failure.output
         assert not rejected.exists()
 
 
