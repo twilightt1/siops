@@ -30,4 +30,14 @@ result = engine.investigate(
 )
 ```
 
+The [runnable ranker example](../examples/custom_ranker.py) uses trace dependencies to adjust scores for observed services. It works with the synthetic quickstart bundle. The example uses the bundle midpoint as the split between reference and incident windows.
+
+```sh
+sample_dir=$(mktemp -d)
+uv run --locked --extra lab python examples/make_sample_bundle.py "$sample_dir/sample"
+uv run --locked --extra lab python examples/custom_ranker.py "$sample_dir/sample"
+```
+
+The sample returns `ranked` with `inventory` first and names `downstream-example` as the ranker.
+
 Run the [local checks](../README.md#development-checks) after making a change. For benchmarks, write predictions before loading labels and keep raw telemetry, model output, and evidence artifacts outside version control.

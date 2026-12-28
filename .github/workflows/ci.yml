@@ -32,7 +32,7 @@ jobs:
           uv run --no-sync ruff check .
           uv run --no-sync ruff format --check .
       - name: Type check
-        run: uv run --no-sync mypy
+        run: uv run --no-sync mypy src tests examples/custom_ranker.py
       - name: Test
         run: uv run --no-sync pytest
       - name: Audit dependencies
@@ -48,6 +48,8 @@ jobs:
           "${wheel_run[@]}" siops --version
           sample_dir=$(mktemp -d)
           "${wheel_run[@]}" python examples/make_sample_bundle.py "$sample_dir/sample"
+          "${wheel_run[@]}" python examples/custom_ranker.py "$sample_dir/sample" > "$sample_dir/ranker.json"
+          jq -e '.ranker == "downstream-example" and .candidates[0].service.name == "inventory"' "$sample_dir/ranker.json"
           "${wheel_run[@]}" siops agent "$sample_dir/sample" --evidence-dir "$sample_dir/evidence" > "$sample_dir/agent.json"
           jq -e '.candidates[0].service.name == "inventory" and (.calls | length) == 5' "$sample_dir/agent.json"
           "${wheel_run[@]}" siops agent "$sample_dir/sample" --policy trace-challenger --preserve-metric-attributes --evidence-dir "$sample_dir/trace" > "$sample_dir/trace.json"

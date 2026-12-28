@@ -35,6 +35,8 @@ GitHub Actions runs these checks on Python 3.11 and 3.12. The source distributio
 
 See the [developer guide](docs/developer-guide.md) to implement a telemetry reader, detector or ranker.
 
+To share results from another installation or benchmark run, use the [reproduction report form](https://github.com/twilightt1/siops/issues/new?template=reproduction.yml).
+
 ## Read a local RCAEval case
 
 With the `lab` extra installed, call `load_re2_ob_case(directory, incident_id=opaque_id)` from `siops.adapters.rcaeval` for an extracted RE2-OnlineBoutique Parquet case. Use its `incident` and `reader` to query the bounded observation window. The evaluator can call `read_re2_ob_ground_truth` separately with the same ID.
