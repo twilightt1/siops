@@ -1,4 +1,4 @@
-"""Replay the OpenTelemetry 2×2 with pre-recorded, label-free incident bundles."""
+"""Compare five-query policies with pre-recorded, label-free incident bundles."""
 
 import argparse
 from datetime import datetime
@@ -7,17 +7,26 @@ from pathlib import Path
 from otel_demo_e2e import cases
 from re2_ob_rca import read, write
 
-_METHODS = {
-    "raw_fixed": (False, "fixed"),
-    "attributes_fixed": (True, "fixed"),
-    "raw_trace": (False, "trace-challenger"),
-    "attributes_trace": (True, "trace-challenger"),
+_PROFILES = {
+    "factorial": {
+        "raw_fixed": (False, "fixed"),
+        "attributes_fixed": (True, "fixed"),
+        "raw_trace": (False, "trace-challenger"),
+        "attributes_trace": (True, "trace-challenger"),
+    },
+    "availability": {
+        "raw_fixed": (False, "fixed"),
+        "raw_trace": (False, "trace-challenger"),
+        "trace_fallback": (False, "trace-fallback"),
+    },
 }
 _DETECTION_FAILURES = 2
 _QUERIES = 5
 
 
-def predict(source: Path, destination: Path, mask_seed: int | None) -> None:
+def predict(
+    source: Path, destination: Path, mask_seed: int | None, profile: str
+) -> None:
     from siops.agent.evidence import EvidenceStore
     from siops.agent.investigation import Investigator, Policy
     from siops.agent.tools import InvestigationTools
@@ -53,7 +62,7 @@ def predict(source: Path, destination: Path, mask_seed: int | None) -> None:
                 pivot = entry.alert.detected_at
                 cutoff = TimeWindow(start=pivot, end=entry.window.end)
                 reference = TimeWindow(start=entry.window.start, end=pivot)
-                for name, (attributes, policy) in _METHODS.items():
+                for name, (attributes, policy) in _PROFILES[profile].items():
                     evidence = EvidenceStore(
                         destination / session / case / entry.incident_id / name
                     )
@@ -82,14 +91,14 @@ def predict(source: Path, destination: Path, mask_seed: int | None) -> None:
                 trace = call_comparison["raw_trace"]
                 if any(len(calls) > _QUERIES for calls in call_comparison.values()):
                     raise ValueError("factorial exceeded the shared query budget")
-                if (
+                if profile == "factorial" and (
                     fixed != call_comparison["attributes_fixed"]
                     or trace != call_comparison["attributes_trace"]
                 ):
                     raise ValueError(
                         "attribute grouping unexpectedly changed acquisition"
                     )
-                if fixed[:4] != trace[:4]:
+                if any(calls[:4] != fixed[:4] for calls in call_comparison.values()):
                     raise ValueError("initial metrics did not match across schedules")
             runs.append(
                 {
@@ -101,7 +110,10 @@ def predict(source: Path, destination: Path, mask_seed: int | None) -> None:
             )
         rows.append({"session": session, "case": case, "alerts": runs})
         print(f"{session}/{case}: {len(runs)} alerts", flush=True)
-    write(destination / "predictions.json", {"mask_seed": mask_seed, "rows": rows})
+    write(
+        destination / "predictions.json",
+        {"profile": profile, "mask_seed": mask_seed, "rows": rows},
+    )
 
 
 def _rank(report, service: str) -> int | None:
@@ -117,13 +129,20 @@ def _rank(report, service: str) -> int | None:
     )
 
 
-def score(predictions: list[Path], evaluator: Path, output: Path) -> None:
+def score(predictions: list[Path], evaluator: Path, output: Path, profile: str) -> None:
+    methods = _PROFILES[profile]
     rows = []
     streams = []
     seeds = set()
     frozen_cases = list(cases("crossover"))
     for prediction in predictions:
         ledger = read(prediction)
+        if (
+            ledger.get("profile", "factorial")
+            if isinstance(ledger, dict)
+            else "factorial"
+        ) != profile:
+            raise ValueError("prediction profile differs from the scoring profile")
         # The first unmasked development ledger was a bare list.
         seed, series = (
             (None, ledger)
@@ -157,6 +176,9 @@ def score(predictions: list[Path], evaluator: Path, output: Path) -> None:
         )
         service = label["culprit"]
         reports = detected["methods"] if detected else {}
+        if reports and reports.keys() != methods.keys():
+            raise ValueError("prediction does not contain all required policy reports")
+        fallback_calls = reports.get("trace_fallback", {}).get("calls", [])
         rows.append(
             {
                 "session": row["session"],
@@ -165,7 +187,7 @@ def score(predictions: list[Path], evaluator: Path, output: Path) -> None:
                 "mask_seed": seed,
                 "detected": detected is not None,
                 "ranks": {
-                    method: _rank(reports.get(method), service) for method in _METHODS
+                    method: _rank(reports.get(method), service) for method in methods
                 },
                 "top_candidates": {
                     method: report["candidates"][0]["service"]["name"]
@@ -191,6 +213,20 @@ def score(predictions: list[Path], evaluator: Path, output: Path) -> None:
                     )
                     for method, report in reports.items()
                 },
+                "denied_metric_services": [
+                    call["service"]["name"]
+                    for call in fallback_calls[:4]
+                    if call["signal"] == "metrics" and call["status"] == "unavailable"
+                ],
+                "last_calls": {
+                    method: {
+                        "signal": report["calls"][-1]["signal"],
+                        "service": report["calls"][-1]["service"]["name"],
+                        "status": report["calls"][-1]["status"],
+                    }
+                    for method, report in reports.items()
+                    if report["calls"]
+                },
             }
         )
     groups = {
@@ -203,7 +239,7 @@ def score(predictions: list[Path], evaluator: Path, output: Path) -> None:
     summaries = {}
     for group, entries in groups.items():
         summaries[group] = {}
-        for method in _METHODS:
+        for method in methods:
             ranks = [entry["ranks"][method] for entry in entries]
             baseline = [entry["ranks"]["raw_fixed"] for entry in entries]
             pairs = list(zip(baseline, ranks, strict=True))
@@ -214,9 +250,20 @@ def score(predictions: list[Path], evaluator: Path, output: Path) -> None:
                 "rescues": sum(old != 1 and new == 1 for old, new in pairs),
                 "harms": sum(old == 1 and new != 1 for old, new in pairs),
             }
+            if profile == "availability":
+                challenger = [entry["ranks"]["raw_trace"] for entry in entries]
+                summaries[group][method]["rescues_vs_challenger"] = sum(
+                    old != 1 and new == 1
+                    for old, new in zip(challenger, ranks, strict=True)
+                )
+                summaries[group][method]["harms_vs_challenger"] = sum(
+                    old == 1 and new != 1
+                    for old, new in zip(challenger, ranks, strict=True)
+                )
     write(
         output,
         {
+            "profile": profile,
             "mask_seeds": sorted(seed for seed in seeds if seed is not None),
             "summaries": summaries,
             "rows": rows,
@@ -231,12 +278,21 @@ if __name__ == "__main__":
     prediction.add_argument("--source", type=Path, required=True)
     prediction.add_argument("--output", type=Path, required=True)
     prediction.add_argument("--mask-seed", type=int)
+    prediction.add_argument("--profile", choices=_PROFILES, default="factorial")
     scoring = commands.add_parser("score")
     scoring.add_argument("--predictions", type=Path, required=True, action="append")
     scoring.add_argument("--evaluator", type=Path, required=True)
     scoring.add_argument("--output", type=Path, required=True)
+    scoring.add_argument("--profile", choices=_PROFILES, default="factorial")
     arguments = parser.parse_args()
     if arguments.command == "predict":
-        predict(arguments.source, arguments.output, arguments.mask_seed)
+        predict(
+            arguments.source, arguments.output, arguments.mask_seed, arguments.profile
+        )
     else:
-        score(arguments.predictions, arguments.evaluator, arguments.output)
+        score(
+            arguments.predictions,
+            arguments.evaluator,
+            arguments.output,
+            arguments.profile,
+        )

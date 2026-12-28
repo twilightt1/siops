@@ -8,6 +8,7 @@ from math import isfinite, log, log1p
 from siops.rca.detectors import RobustDetector
 from siops.rca.rankers import service_key
 from siops.telemetry import (
+    Availability,
     LogQuery,
     MetricQuery,
     ServiceId,
@@ -27,6 +28,7 @@ class Policy(StrEnum):
     COVERAGE = "coverage"
     FIXED = "fixed"
     TRACE_CHALLENGER = "trace-challenger"
+    TRACE_FALLBACK = "trace-fallback"
 
 
 class StopReason(StrEnum):
@@ -112,6 +114,10 @@ class Investigator:
         self._detector = RobustDetector(preserve_attributes=preserve_metric_attributes)
         self._raw_detector = RobustDetector()
 
+    @property
+    def _uses_trace_error_evidence(self) -> bool:
+        return self.policy in (Policy.TRACE_CHALLENGER, Policy.TRACE_FALLBACK)
+
     def run(
         self,
         tools: InvestigationTools,
@@ -141,23 +147,8 @@ class Investigator:
             if not tools.remaining_queries:
                 reason = StopReason.BUDGET
                 break
-            if (
-                self.policy is Policy.TRACE_CHALLENGER
-                and tools.remaining_queries == 1
-                and len(raw_scores) >= 2
-            ):
-                challenger = sorted(
-                    raw_scores,
-                    key=lambda service: (-raw_scores[service], service_key(service)),
-                )[1]
-                index = next(
-                    (
-                        i
-                        for i, task in enumerate(tasks)
-                        if task == _Task(challenger, Signal.TRACES)
-                    ),
-                    0,
-                )
+            if self._uses_trace_error_evidence and tools.remaining_queries == 1:
+                index = self._trace_followup(tasks, raw_scores, tools.calls)
             elif self.policy is Policy.COVERAGE and len(visited) < coverage:
                 index = next(
                     i for i, task in enumerate(tasks) if task.service not in visited
@@ -211,12 +202,41 @@ class Investigator:
     def _select(
         self, tasks: list[_Task], scores: dict[ServiceId, dict[Signal, float]]
     ) -> int:
-        if self.policy in (Policy.FIXED, Policy.TRACE_CHALLENGER) or not scores:
+        if self.policy is Policy.FIXED or self._uses_trace_error_evidence or not scores:
             return 0
         return max(
             range(len(tasks)),
             key=lambda index: sum(scores.get(tasks[index].service, {}).values()),
         )
+
+    def _trace_followup(
+        self,
+        tasks: list[_Task],
+        raw_scores: dict[ServiceId, float],
+        calls: tuple[ToolCall, ...],
+    ) -> int:
+        unqueried = {
+            task.service: index
+            for index, task in enumerate(tasks)
+            if task.signal is Signal.TRACES
+        }
+        if self.policy is Policy.TRACE_FALLBACK:
+            denied_metrics = {
+                call.service
+                for call in calls
+                if call.signal is Signal.METRICS
+                and call.status == Availability.UNAVAILABLE
+            }
+            if len(denied_metrics) == 1:
+                (service,) = denied_metrics
+                if service in unqueried:
+                    return unqueried[service]
+        if len(raw_scores) < 2:
+            return 0
+        challenger = sorted(
+            raw_scores, key=lambda service: (-raw_scores[service], service_key(service))
+        )[1]
+        return unqueried.get(challenger, 0)
 
     def _observe(
         self,
@@ -246,7 +266,7 @@ class Investigator:
             ]
             anomaly = self._detector.score(before, during)
             raw = None
-            if self.policy is Policy.TRACE_CHALLENGER:
+            if self._uses_trace_error_evidence:
                 raw = (
                     self._raw_detector.score(before, during)
                     if self._detector.preserve_attributes
@@ -286,7 +306,7 @@ class Investigator:
         )
         if traces.result.truncated:
             return _ObservationScore(0.0, traces.evidence)
-        if self.policy is Policy.TRACE_CHALLENGER:
+        if self._uses_trace_error_evidence:
             value = _trace_error_gain(traces.result.records, reference, incident)
             return _ObservationScore(value, traces.evidence)
         value = _change(

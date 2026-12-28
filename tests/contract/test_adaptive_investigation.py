@@ -2,6 +2,7 @@ import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from siops.agent.evidence import EvidenceStore
@@ -10,9 +11,12 @@ from siops.agent.tools import InvestigationTools
 from siops.cli import app
 from siops.rca.detectors import RobustDetector
 from siops.telemetry import (
+    Availability,
     Incident,
     LogRecord,
     MetricPoint,
+    MetricQuery,
+    QueryResult,
     ServiceId,
     Signal,
     TimeWindow,
@@ -304,3 +308,91 @@ def test_trace_challenger_uses_the_raw_runner_up_and_deduplicates_errors(
     )
     assert report.calls[-1].signal is Signal.TRACES and report.calls[-1].status == "ok"
     assert [candidate.service for candidate in report.candidates] == [ORDERS]
+
+
+@pytest.mark.parametrize(
+    ("metric_status", "two_unavailable", "targets_hidden"),
+    [
+        (Availability.UNAVAILABLE, False, True),
+        (Availability.UNAVAILABLE, True, False),
+        (Availability.EMPTY, False, False),
+    ],
+)
+def test_trace_fallback_reserves_the_fifth_query_for_a_unique_denied_metrics_cell(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    metric_status: Availability,
+    two_unavailable: bool,
+    targets_hidden: bool,
+) -> None:
+    catalog = ServiceId(name="catalog")
+    worker = ServiceId(name="worker")
+    inventory = [catalog, ORDERS, UI, worker]
+    metrics = [
+        MetricPoint(
+            service=service,
+            source="fixture",
+            name="cpu",
+            timestamp=window.start + timedelta(seconds=i),
+            value=changed if window == INCIDENT else 1,
+        )
+        for service, changed in ((ORDERS, 1.1), (UI, 1.05), (worker, 1))
+        for window in (REFERENCE, INCIDENT)
+        for i in range(5)
+    ]
+    traces = [
+        TraceSpan(
+            service=catalog,
+            source="fixture",
+            name="request",
+            trace_id=f"{window.start.timestamp()}-{i}",
+            span_id=str(i),
+            start=window.start + timedelta(seconds=i),
+            end=window.start + timedelta(seconds=i, milliseconds=20),
+            attributes={"otel.status_code": "ERROR"} if window == INCIDENT else {},
+        )
+        for window in (REFERENCE, INCIDENT)
+        for i in range(5)
+    ]
+    reader = ReplayReader.from_bundle(
+        write_incident_bundle(
+            tmp_path / "trace-fallback",
+            services=inventory,
+            metrics=metrics,
+            traces=traces,
+            incident=Incident(
+                incident_id="trace-fallback",
+                source="fixture",
+                observation_start=START,
+                observation_end=END,
+                available_signals=(Signal.METRICS, Signal.TRACES),
+            ),
+        )
+    )
+    original = reader.query_metrics
+
+    def query_metrics(query: MetricQuery) -> QueryResult[MetricPoint]:
+        if query.service == catalog or (two_unavailable and query.service == worker):
+            return QueryResult[MetricPoint](status=metric_status, source="fixture")
+        return original(query)
+
+    monkeypatch.setattr(reader, "query_metrics", query_metrics)
+    reports = {}
+    for policy in (Policy.TRACE_CHALLENGER, Policy.TRACE_FALLBACK):
+        store = EvidenceStore(tmp_path / policy.value)
+        tools = InvestigationTools(
+            reader, reader.incident, inventory, store, max_queries=5, timeout_seconds=10
+        )
+        reports[policy] = Investigator(policy).run(
+            tools, inventory, reference=REFERENCE, incident=INCIDENT
+        )
+    challenger = reports[Policy.TRACE_CHALLENGER]
+    fallback = reports[Policy.TRACE_FALLBACK]
+    assert len(fallback.calls) == 5
+    assert [call.evidence for call in fallback.calls[:4]] == [
+        call.evidence for call in challenger.calls[:4]
+    ]
+    assert fallback.calls[4].signal == Signal.TRACES
+    assert challenger.calls[4].service == UI
+    assert fallback.calls[4].service == (catalog if targets_hidden else UI)
+    assert fallback.candidates[0].service == (catalog if targets_hidden else ORDERS)

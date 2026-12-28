@@ -36,6 +36,7 @@ only-include = [
     "examples",
     "benchmarks",
     "docs/developer-guide.md",
+    "docs/research-report.md",
     "CHANGELOG.md",
     "LICENSE",
     "README.md",
