@@ -1,6 +1,7 @@
 """Run a bounded offline investigation with replayable evidence."""
 
 from datetime import timedelta
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
 
@@ -10,6 +11,12 @@ from siops.agent.evidence import EvidenceStore
 from siops.agent.investigation import Investigator, Policy
 from siops.agent.tools import InvestigationTools
 from siops.telemetry import Availability, TimeWindow
+
+
+class ReasonerChoice(StrEnum):
+    DETERMINISTIC = "deterministic"
+    LLM_ONLY = "llm-only"
+    HYBRID = "hybrid"
 
 
 def investigate_agent(
@@ -24,8 +31,13 @@ def investigate_agent(
     mask_seed: Annotated[
         int | None, typer.Option(help="Optional RFC-0001 30% mask seed.")
     ] = None,
+    reasoner: Annotated[ReasonerChoice, typer.Option()] = ReasonerChoice.DETERMINISTIC,
+    model: Annotated[
+        str | None, typer.Option(help="Installed local Ollama model.")
+    ] = None,
+    model_tokens: Annotated[int, typer.Option(min=512)] = 4096,
 ) -> None:
-    """Choose and audit telemetry queries without an LLM service."""
+    """Choose and audit telemetry queries, with optional local model reasoning."""
     try:
         from siops.telemetry.replay import ReplayReader
     except ModuleNotFoundError as error:
@@ -55,16 +67,42 @@ def investigate_agent(
     duration = timedelta(seconds=window_seconds)
     reference = TimeWindow(start=max(start, middle - duration), end=middle)
     incident = TimeWindow(start=middle, end=min(end, middle + duration))
+    store = EvidenceStore(evidence_dir)
     tools = InvestigationTools(
         reader,
         reader.incident,
         inventory.records,
-        EvidenceStore(evidence_dir),
+        store,
         max_queries=queries,
         timeout_seconds=timeout,
         as_of=incident.end,
     )
-    result = Investigator(policy).run(
-        tools, inventory.records, reference=reference, incident=incident
-    )
+    if reasoner is ReasonerChoice.DETERMINISTIC:
+        report = Investigator(policy).run(
+            tools, inventory.records, reference=reference, incident=incident
+        )
+        typer.echo(report.model_dump_json(indent=2))
+        return
+    if not model:
+        raise typer.BadParameter("--model is required for a local model reasoner")
+    try:
+        from siops.agent.reasoning import OllamaReasoner, ReasoningMode
+        from siops.agent.workflow import InvestigationWorkflow
+    except ModuleNotFoundError as error:
+        if error.name not in {"langgraph", "langsmith"}:
+            raise
+        typer.echo(
+            "Install SIOps with the agent extra for the LangGraph workflow.", err=True
+        )
+        raise typer.Exit(code=1) from None
+    try:
+        local = OllamaReasoner(model)
+    except ValueError as error:
+        raise typer.BadParameter(str(error)) from None
+    result = InvestigationWorkflow(
+        local,
+        mode=ReasoningMode(reasoner.value),
+        policy=policy,
+        max_tokens=model_tokens,
+    ).run(tools, store, inventory.records, reference=reference, incident=incident)
     typer.echo(result.model_dump_json(indent=2))

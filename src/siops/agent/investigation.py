@@ -23,6 +23,7 @@ from .tools import InvestigationTools, ToolBudgetExhausted, ToolCall, ToolExecut
 
 class Policy(StrEnum):
     ADAPTIVE = "adaptive"
+    COVERAGE = "coverage"
     FIXED = "fixed"
 
 
@@ -96,13 +97,21 @@ class Investigator:
         window = TimeWindow(start=reference.start, end=incident.end)
         scores: dict[ServiceId, dict[Signal, float]] = {}
         evidence: dict[ServiceId, list[EvidenceRef]] = {}
+        visited: set[ServiceId] = set()
+        coverage = min(len(inventory), (4 * tools.remaining_queries + 4) // 5)
         reason = StopReason.EXHAUSTED
         for _ in range(len(tasks)):
             if not tools.remaining_queries:
                 reason = StopReason.BUDGET
                 break
-            index = self._select(tasks, scores)
+            if self.policy is Policy.COVERAGE and len(visited) < coverage:
+                index = next(
+                    i for i, task in enumerate(tasks) if task.service not in visited
+                )
+            else:
+                index = self._select(tasks, scores)
             task = tasks.pop(index)
+            visited.add(task.service)
             try:
                 score, artifact = self._observe(
                     tools, task, window, reference, incident

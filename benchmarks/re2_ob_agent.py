@@ -77,7 +77,7 @@ def predict(args):
 def score(args):
     labels = {row["id"]: row["service"] for row in read(args.labels)}
     rows = read(args.predictions)["rows"]
-    policies = ["adaptive", "fixed"]
+    policies = sorted(rows[0]["policies"])
     result = {
         name: {
             "correct": 0,
@@ -86,12 +86,14 @@ def score(args):
             "queries": 0,
             "unavailable": 0,
             "tokens": 0,
+            "culprit_queried": 0,
+            "culprit_ok": 0,
         }
         for name in policies
     }
-    changed_queries = 0
+    changed_queries = {policy: 0 for policy in policies if policy != "fixed"}
     for row in rows:
-        signatures = []
+        signatures = {}
         for policy in policies:
             report = row["policies"][policy]
             calls = report["calls"]
@@ -100,12 +102,10 @@ def score(args):
                 if not report["abstained"]
                 else []
             )
-            signatures.append(
-                {
-                    (tuple(sorted(call["service"].items())), call["signal"])
-                    for call in calls
-                }
-            )
+            signatures[policy] = {
+                (tuple(sorted(call["service"].items())), call["signal"])
+                for call in calls
+            }
             rank = next(
                 (
                     index
@@ -123,7 +123,13 @@ def score(args):
                 call["status"] == "unavailable" for call in calls
             )
             totals["tokens"] += report["model_tokens"]
-        changed_queries += signatures[0] != signatures[1]
+            matching = [
+                call for call in calls if call["service"]["name"] == labels[row["id"]]
+            ]
+            totals["culprit_queried"] += bool(matching)
+            totals["culprit_ok"] += any(call["status"] == "ok" for call in matching)
+        for policy in changed_queries:
+            changed_queries[policy] += signatures[policy] != signatures["fixed"]
     for totals in result.values():
         totals["top_1"] = totals["correct"] / len(rows)
         totals["mrr"] = totals.pop("reciprocal") / len(rows)
@@ -132,7 +138,7 @@ def score(args):
         args.output,
         {
             "incident_seed_pairs": len(rows),
-            "changed_query_sets": changed_queries,
+            "changed_query_sets_vs_fixed": changed_queries,
             "policies": result,
         },
     )

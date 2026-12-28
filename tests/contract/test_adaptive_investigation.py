@@ -133,6 +133,24 @@ def test_agent_abstains_with_only_masked_data_even_with_a_strong_priority(
     )
 
 
+def test_coverage_explores_four_services_before_following_up(tmp_path: Path) -> None:
+    reader = _bundle(tmp_path)
+    services = [ORDERS, UI, *(ServiceId(name=f"z-{i}") for i in range(3))]
+    tools = InvestigationTools(
+        reader,
+        reader.incident,
+        services,
+        EvidenceStore(tmp_path / "coverage"),
+        max_queries=5,
+        timeout_seconds=10,
+    )
+    result = Investigator(Policy.COVERAGE).run(
+        tools, services, reference=REFERENCE, incident=INCIDENT
+    )
+    assert [call.service for call in result.calls[:4]] == services[:4]
+    assert result.calls[4].service == ORDERS and result.calls[4].signal is Signal.LOGS
+
+
 def test_agent_cli_defaults_to_fixed_and_persists_artifacts(tmp_path: Path) -> None:
     _bundle(tmp_path)
     evidence = tmp_path / "cli-evidence"

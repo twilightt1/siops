@@ -113,6 +113,10 @@ class InvestigationTools:
         with self._lock:
             return self._max_queries - self._count
 
+    @property
+    def remaining_seconds(self) -> float:
+        return max(0.0, self._deadline - self._clock())
+
     def query_metrics(self, request: MetricQuery) -> Observation[MetricPoint]:
         return self._execute(Signal.METRICS, request, self._reader.query_metrics)
 

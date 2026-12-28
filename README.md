@@ -14,7 +14,7 @@ uv run --no-sync siops --version
 ## Development checks
 
 ```sh
-uv sync --locked --extra lab --python 3.12
+uv sync --locked --extra lab --extra agent --python 3.12
 uv run --no-sync ruff check .
 uv run --no-sync ruff format --check .
 uv run --no-sync mypy
@@ -60,5 +60,14 @@ uv run --extra lab siops agent ./incident-0042 --queries 5 --evidence-dir ./run/
 ```
 
 The default fixed policy uses a preset query order. `--policy adaptive` selects each subsequent query from the evidence received so far. Both use the same evidence scoring. `--mask-seed` applies the 30% replay mask. The report links the observed candidates to saved query responses by artifact ID and records abstention, tool calls and the stop reason. See the [RE2-OB development comparison](benchmarks/re2_ob_agent_dev.md).
+
+`--policy coverage` reserves at least four of every five queries for distinct services when enough candidates exist. For local model reasoning, install the `agent` extra and run Ollama on `127.0.0.1` with a model already installed.
+
+```sh
+uv run --extra lab --extra agent siops agent ./incident-0042 --policy coverage \
+  --reasoner hybrid --model qwen3.5:9b --evidence-dir ./run/evidence
+```
+
+The LangGraph workflow sends compact comparisons to the local model and checks every citation against stored observations. `--reasoner llm-only` uses the same observations with the detector's candidate ranking omitted. `--model-tokens` caps the model context and reported token usage. The workflow abstains when evidence or budget is insufficient.
 
 SIOps is available under the [Apache License, Version 2.0](LICENSE).
