@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Callable, Mapping
 from datetime import timedelta
 from hashlib import file_digest
 from importlib.metadata import version
@@ -19,6 +20,7 @@ from siops.agent.reasoning import (
     OllamaReasoner,
     ReasonedConclusion,
 )
+from siops.agent.scheduling import QueryScheduler
 from siops.agent.tools import InvestigationTools
 from siops.benchmark import (
     AgentArm,
@@ -165,6 +167,7 @@ def _investigate(
     incident: TimeWindow,
     evidence: Path,
     workflow: InvestigationWorkflow | None,
+    scheduler: QueryScheduler | None,
 ) -> tuple[InvestigationReport | Investigation, ReasonedConclusion | None]:
     if isinstance(arm, AgentArm):
         inventory = reader.get_services().records
@@ -187,6 +190,7 @@ def _investigate(
                 reference=reference,
                 incident=incident,
                 priorities=priorities,
+                scheduler=scheduler,
             )
             return result.investigation, result.conclusion
         report = Investigator(
@@ -195,6 +199,7 @@ def _investigate(
             explore_services=arm.explore_services,
             min_score_margin=arm.min_score_margin,
             log_contains=arm.log_contains,
+            scheduler=scheduler,
         ).run(
             tools,
             inventory,
@@ -215,6 +220,7 @@ def predict_benchmark(
     output: Path,
     *,
     ollama_port: int = 11434,
+    schedulers: Mapping[str, Callable[[], QueryScheduler]] | None = None,
 ) -> PredictionLedger:
     """Write a complete ledger and agent evidence to a new output directory."""
     bundles = bundles.resolve(strict=True)
@@ -223,6 +229,15 @@ def predict_benchmark(
         raise ValueError("prediction output must be outside the bundle root")
     if output.exists() or output.is_symlink():
         raise FileExistsError(output)
+
+    factories = dict(schedulers) if schedulers is not None else {}
+    required = {
+        arm.scheduler
+        for arm in manifest.arms
+        if isinstance(arm, AgentArm) and arm.scheduler is not None
+    }
+    if missing := required - factories.keys():
+        raise ValueError(f"unregistered query scheduler: {', '.join(sorted(missing))}")
 
     workflows, identities = _model_workflows(manifest, ollama_port)
     with TemporaryDirectory(prefix=".benchmark-", dir=output.parent) as temporary:
@@ -262,6 +277,13 @@ def predict_benchmark(
                             / str(seed)
                             / arm.name
                         )
+                        scheduler = None
+                        if isinstance(arm, AgentArm) and arm.scheduler is not None:
+                            scheduler = factories[arm.scheduler]()
+                            if scheduler.name != arm.scheduler:
+                                raise ValueError(
+                                    f"query scheduler name does not match arm {arm.name}"
+                                )
                         started = monotonic()
                         report, conclusion = _investigate(
                             arm,
@@ -272,6 +294,7 @@ def predict_benchmark(
                             incident,
                             evidence,
                             workflows.get(arm.name),
+                            scheduler,
                         )
                         rows.append(
                             Prediction(

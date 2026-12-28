@@ -104,6 +104,10 @@ class InvestigationTools:
         self._count = 0
 
     @property
+    def incident_id(self) -> str:
+        return self._incident.incident_id
+
+    @property
     def calls(self) -> tuple[ToolCall, ...]:
         with self._lock:
             return tuple(sorted(self._calls, key=lambda call: call.number))

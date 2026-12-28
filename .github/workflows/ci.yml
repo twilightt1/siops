@@ -32,7 +32,7 @@ jobs:
           uv run --no-sync ruff check .
           uv run --no-sync ruff format --check .
       - name: Type check
-        run: uv run --no-sync mypy src tests examples/custom_ranker.py
+        run: uv run --no-sync mypy src tests examples/custom_ranker.py examples/custom_scheduler.py
       - name: Test
         run: uv run --no-sync pytest
       - name: Audit dependencies
@@ -59,7 +59,7 @@ jobs:
               }
           allowed_files = {
               "CHANGELOG.md", "LICENSE", "PKG-INFO", "README.md", "pyproject.toml", "uv.lock",
-              "docs/developer-guide.md", "examples/custom_ranker.py", "examples/make_sample_bundle.py",
+              "docs/developer-guide.md", "examples/custom_ranker.py", "examples/custom_scheduler.py", "examples/make_sample_bundle.py",
           }
           optional_files = {".gitignore"}
           unexpected = {name for name in files - allowed_files - optional_files
@@ -116,6 +116,8 @@ jobs:
           "${wheel_run[@]}" siops benchmark predict "$sample_dir/benchmark.json" "$sample_dir/prepared/bundles" "$sample_dir/benchmark"
           "${wheel_run[@]}" siops benchmark score "$sample_dir/benchmark/predictions.json" "$sample_dir/prepared/evaluator/labels.json" > "$sample_dir/scores.json"
           jq -e '[.summaries[] | select(.condition == "full")] | length == 3 and all(.[]; .top1 == 1 and .selective_accuracy == 1 and .queries == 5)' "$sample_dir/scores.json"
+          "${wheel_run[@]}" python examples/custom_scheduler.py "$sample_dir/benchmark.json" "$sample_dir/prepared/bundles" "$sample_dir/custom-scheduler"
+          jq -e '[.predictions[] | select(.arm == "alternate-signals")] | length == 2 and all(.[]; .report.scheduler == "alternate-signals" and (.report.calls | length) == 5 and [.report.calls[0:4][].signal] == ["metrics", "logs", "metrics", "logs"])' "$sample_dir/custom-scheduler/predictions.json"
           "${wheel_run[@]}" siops benchmark report "$sample_dir/scores.json" "$sample_dir/benchmark.html"
           python - "$sample_dir/benchmark.html" <<'PY_CHECK'
           from pathlib import Path

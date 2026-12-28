@@ -68,6 +68,7 @@ class AgentArm(TelemetryModel):
     explore_services: Count | None = None
     min_score_margin: Annotated[float, Field(ge=0)] = 0.0
     log_contains: LogSubstring | None = DEFAULT_LOG_CONTAINS
+    scheduler: Identifier | None = None
     reasoner: BenchmarkReasoner | None = None
 
     @model_validator(mode="after")
@@ -256,6 +257,7 @@ class PredictionLedger(TelemetryModel):
                     or row.report.policy != arm.policy
                     or row.report.min_score_margin != arm.min_score_margin
                     or row.report.log_contains != arm.log_contains
+                    or row.report.scheduler != arm.scheduler
                     or row.cost.queries > self.manifest.queries
                 ):
                     raise ValueError(f"invalid agent report for {key}")

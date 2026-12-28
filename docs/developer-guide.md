@@ -43,6 +43,23 @@ The sample returns `ranked` with `inventory` first and names `downstream-example
 Run the [local checks](../README.md#development-checks) after making a change. For benchmarks, write predictions before loading labels and keep raw telemetry, model output, and evidence artifacts outside version control.
 
 
+## Query scheduling
+
+Implement `QueryScheduler` from `siops.agent.scheduling` to select a
+`QueryCell` for an `Investigator` or a benchmark arm. The investigator calls
+it after the configured initial exploration. The scheduling context carries
+the opaque incident ID, remaining cells, completed tool calls, observed
+service scores, and remaining query count. A listed cell can still return
+unavailable. Returning `None` defers to the built-in policy for that step.
+
+Pass a named scheduler to `Investigator(scheduler=...)`. For benchmark replay,
+set the arm's `scheduler` name and register a factory with
+`predict_benchmark(..., schedulers={name: factory})`. Each case, arm, condition,
+and seed gets a fresh scheduler instance. Unregistered names and choices
+outside the remaining plan fail the replay. The manifest names a Python
+implementation supplied by the caller. To use a custom scheduler, run the
+Python SDK or the [scheduler example](../examples/custom_scheduler.py).
+
 ## Benchmark replay
 
 Use `fetch_rcaeval_source` from `siops.benchmark_rcaeval_source` to fetch a

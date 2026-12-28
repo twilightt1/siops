@@ -4,6 +4,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from math import isfinite, log, log1p
+from types import MappingProxyType
 from typing import Annotated
 
 from pydantic import Field
@@ -20,10 +21,11 @@ from siops.telemetry import (
     TraceQuery,
     TraceSpan,
 )
-from siops.telemetry.models import TelemetryModel
+from siops.telemetry.models import NonEmptyText, TelemetryModel
 from siops.telemetry.reader import LogSubstring
 
 from .evidence import EvidenceRef
+from .scheduling import QueryCell, QueryScheduler, SchedulingContext
 from .tools import InvestigationTools, ToolBudgetExhausted, ToolCall, ToolExecutionError
 
 DEFAULT_LOG_CONTAINS = "error"
@@ -67,14 +69,9 @@ class InvestigationReport(TelemetryModel):
     explore_services: Annotated[int, Field(strict=True, ge=0)] = 0
     min_score_margin: Annotated[float, Field(ge=0)] = 0.0
     log_contains: LogSubstring | None = DEFAULT_LOG_CONTAINS
+    scheduler: NonEmptyText | None = None
     reference: TimeWindow | None = None
     incident: TimeWindow | None = None
-
-
-@dataclass(frozen=True)
-class _Task:
-    service: ServiceId
-    signal: Signal
 
 
 @dataclass(frozen=True)
@@ -128,6 +125,7 @@ class Investigator:
         explore_services: int | None = None,
         min_score_margin: float = 0.0,
         log_contains: str | None = DEFAULT_LOG_CONTAINS,
+        scheduler: QueryScheduler | None = None,
     ) -> None:
         if record_limit < 1:
             raise ValueError("record limit must be positive")
@@ -141,6 +139,13 @@ class Investigator:
         if log_contains == "":
             raise ValueError("log_contains must be a nonempty substring or None")
         self.log_contains = log_contains
+        if scheduler is not None and (
+            not scheduler.name or scheduler.name != scheduler.name.strip()
+        ):
+            raise ValueError(
+                "scheduler requires a nonempty name without surrounding whitespace"
+            )
+        self.scheduler = scheduler
         self.record_limit = record_limit
         self._detector = RobustDetector(preserve_attributes=preserve_metric_attributes)
         self._raw_detector = RobustDetector()
@@ -166,7 +171,9 @@ class Investigator:
         inventory = sorted(
             set(services), key=lambda s: (-priorities.get(s, 0), service_key(s))
         )
-        tasks = [_Task(service, signal) for signal in Signal for service in inventory]
+        tasks = [
+            QueryCell(service, signal) for signal in Signal for service in inventory
+        ]
         window = TimeWindow(start=reference.start, end=incident.end)
         scores: dict[ServiceId, dict[Signal, float]] = {}
         raw_scores: dict[ServiceId, float] = {}
@@ -183,10 +190,14 @@ class Investigator:
                 break
             if step < exploration:
                 index = 0
-            elif self._uses_trace_error_evidence and tools.remaining_queries == 1:
-                index = self._trace_followup(tasks, raw_scores, tools.calls)
             else:
-                index = self._select(tasks, scores)
+                custom_index = self._scheduled_index(tasks, scores, tools)
+                if custom_index is not None:
+                    index = custom_index
+                elif self._uses_trace_error_evidence and tools.remaining_queries == 1:
+                    index = self._trace_followup(tasks, raw_scores, tools.calls)
+                else:
+                    index = self._select(tasks, scores)
             task = tasks.pop(index)
             try:
                 observation = self._observe(tools, task, window, reference, incident)
@@ -235,12 +246,44 @@ class Investigator:
             explore_services=exploration,
             min_score_margin=self.min_score_margin,
             log_contains=self.log_contains,
+            scheduler=self.scheduler.name if self.scheduler is not None else None,
             reference=reference,
             incident=incident,
         )
 
+    def _scheduled_index(
+        self,
+        tasks: list[QueryCell],
+        scores: dict[ServiceId, dict[Signal, float]],
+        tools: InvestigationTools,
+    ) -> int | None:
+        if self.scheduler is None:
+            return None
+        choice = self.scheduler.choose(
+            SchedulingContext(
+                incident_id=tools.incident_id,
+                remaining_cells=tuple(tasks),
+                calls=tools.calls,
+                scores=MappingProxyType(
+                    {
+                        service: sum(observations.values())
+                        for service, observations in scores.items()
+                    }
+                ),
+                remaining_queries=tools.remaining_queries,
+            )
+        )
+        if choice is None:
+            return None
+        try:
+            return tasks.index(choice)
+        except ValueError:
+            raise ValueError(
+                "scheduler selected a cell outside the remaining query plan"
+            ) from None
+
     def _select(
-        self, tasks: list[_Task], scores: dict[ServiceId, dict[Signal, float]]
+        self, tasks: list[QueryCell], scores: dict[ServiceId, dict[Signal, float]]
     ) -> int:
         if self.policy is Policy.FIXED or self._uses_trace_error_evidence or not scores:
             return 0
@@ -251,7 +294,7 @@ class Investigator:
 
     def _trace_followup(
         self,
-        tasks: list[_Task],
+        tasks: list[QueryCell],
         raw_scores: dict[ServiceId, float],
         calls: tuple[ToolCall, ...],
     ) -> int:
@@ -281,7 +324,7 @@ class Investigator:
     def _observe(
         self,
         tools: InvestigationTools,
-        task: _Task,
+        task: QueryCell,
         window: TimeWindow,
         reference: TimeWindow,
         incident: TimeWindow,

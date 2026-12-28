@@ -7,6 +7,10 @@ from threading import Thread
 import pytest
 from typer.testing import CliRunner
 
+from siops.agent.investigation import InvestigationReport
+from siops.agent.scheduling import QueryCell, SchedulingContext
+from siops.benchmark import BenchmarkManifest
+from siops.benchmark_replay import predict_benchmark
 from siops.cli import app
 from siops.telemetry import Incident, MetricPoint, ServiceId, Signal
 from siops.telemetry.bundle import write_incident_bundle
@@ -175,6 +179,99 @@ def test_replay_shares_exploration_prefix_before_adaptive_followup(
     assert {call["status"] for report in reports[2:] for call in report["calls"]} == {
         "unavailable"
     }
+
+
+def test_custom_scheduler_is_isolated_and_scoped_to_unasked_queries(
+    tmp_path: Path, benchmark_bundles: Path
+) -> None:
+    contexts: list[SchedulingContext] = []
+    instances = 0
+
+    class Scheduler:
+        name = "after-prefix"
+
+        def __init__(self) -> None:
+            nonlocal instances
+            instances += 1
+            self.first = True
+
+        def choose(self, context: SchedulingContext) -> QueryCell | None:
+            contexts.append(context)
+            if not self.first:
+                return None
+            self.first = False
+            return next(
+                cell
+                for cell in context.remaining_cells
+                if cell.signal == Signal.LOGS and cell.service.name == "inventory"
+            )
+
+    manifest = BenchmarkManifest.model_validate(
+        {
+            "cases": [{"id": "case-001"}],
+            "conditions": [{"name": "full"}, {"name": "masked", "mask_percent": 100}],
+            "arms": [
+                {
+                    "name": "policy",
+                    "mode": "agent",
+                    "scheduler": Scheduler.name,
+                    "explore_services": 2,
+                }
+            ],
+            "queries": 4,
+        }
+    )
+    output = tmp_path / "custom"
+    with pytest.raises(ValueError, match="unregistered query scheduler"):
+        predict_benchmark(manifest, benchmark_bundles, output)
+    assert not output.exists()
+    result = predict_benchmark(
+        manifest, benchmark_bundles, output, schedulers={Scheduler.name: Scheduler}
+    )
+
+    assert instances == 2
+    assert [ctx.remaining_queries for ctx in contexts] == [2, 1, 2, 1]
+    for context in contexts:
+        assert context.incident_id == "case-001"
+        attempted = {QueryCell(call.service, call.signal) for call in context.calls}
+        assert attempted.isdisjoint(context.remaining_cells)
+    assert {service.name for service in contexts[0].scores} == {"inventory"}
+    assert not contexts[2].scores
+    for row in result.predictions:
+        report = row.report
+        assert isinstance(report, InvestigationReport)
+        assert report.scheduler == Scheduler.name
+        assert row.cost.queries == 4
+        assert [call.signal for call in report.calls] == [
+            Signal.METRICS,
+            Signal.METRICS,
+            Signal.LOGS,
+            Signal.LOGS,
+        ]
+        assert [call.service.name for call in report.calls] == [
+            "checkout",
+            "inventory",
+            "inventory",
+            "checkout",
+        ]
+    assert "EVALUATOR-CANARY" not in (output / "predictions.json").read_text()
+
+    class InvalidScheduler:
+        name = Scheduler.name
+
+        def choose(self, context: SchedulingContext) -> QueryCell:
+            first = context.calls[0]
+            return QueryCell(first.service, first.signal)
+
+    invalid = tmp_path / "invalid"
+    with pytest.raises(ValueError, match="outside the remaining query plan"):
+        predict_benchmark(
+            manifest,
+            benchmark_bundles,
+            invalid,
+            schedulers={InvalidScheduler.name: InvalidScheduler},
+        )
+    assert not invalid.exists()
 
 
 def test_reject_manifest_with_label_without_echoing_its_contents(

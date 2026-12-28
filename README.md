@@ -9,7 +9,7 @@ The [research report](https://github.com/twilightt1/siops/blob/v0.1.0a8/docs/res
 From a Python 3.11 or 3.12 virtual environment, install the release wheel with the telemetry tools.
 
 ```sh
-python -m pip install 'siops[lab] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a26/siops-0.1.0a26-py3-none-any.whl'
+python -m pip install 'siops[lab] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a27/siops-0.1.0a27-py3-none-any.whl'
 siops --version
 ```
 
@@ -19,7 +19,7 @@ Download the small sample generator for this release to try the CLI from any dir
 
 ```sh
 sample_dir=$(mktemp -d)
-curl -fsSL https://raw.githubusercontent.com/twilightt1/siops/v0.1.0a26/examples/make_sample_bundle.py \
+curl -fsSL https://raw.githubusercontent.com/twilightt1/siops/v0.1.0a27/examples/make_sample_bundle.py \
   -o "$sample_dir/make_sample_bundle.py"
 python "$sample_dir/make_sample_bundle.py" "$sample_dir/sample"
 siops inspect "$sample_dir/sample" --seed 4101
@@ -231,6 +231,20 @@ the trusted conclusion, abstention outcome, and prompt and completion tokens.
 
 See the [benchmark SDK notes](docs/developer-guide.md#benchmark-replay) for
 manifest fields and artifact layout.
+
+### Try a Python query scheduler
+
+Run [the scheduler example](examples/custom_scheduler.py) from the checkout
+with a prepared benchmark and the `lab` extra.
+
+```sh
+python examples/custom_scheduler.py ./prepared/benchmark.json ./prepared/bundles ./custom-run
+siops benchmark score ./custom-run/predictions.json ./prepared/evaluator/labels.json
+```
+
+A scheduler chooses the next service and modality from the remaining query
+cells. The manifest selects it by name and the Python caller registers the
+implementation. SIOps runs the queries and scores their evidence.
 
 ### View benchmark results offline
 

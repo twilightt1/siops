@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0a27
+
+- Added a Python SDK extension point for selecting the next telemetry query. Each benchmark replay creates its own registered scheduler and preserves the query scope, budget, evidence, and ranking behavior.
+
 ## 0.1.0a26
 
 - Added configurable literal log matching or unfiltered log volume to deterministic and model-backed investigations, benchmark manifests, and live triage. Investigations record the selected filter and retain the existing default.

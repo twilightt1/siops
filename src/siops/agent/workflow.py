@@ -24,6 +24,7 @@ from .reasoning import (
     conclude,
     prepare_evidence,
 )
+from .scheduling import QueryScheduler
 from .tools import InvestigationTools
 
 
@@ -70,6 +71,7 @@ class InvestigationWorkflow:
         reference: TimeWindow,
         incident: TimeWindow,
         priorities: Mapping[ServiceId, float] | None = None,
+        scheduler: QueryScheduler | None = None,
     ) -> WorkflowResult:
         def observe(state: _State) -> _State:
             report = Investigator(
@@ -77,6 +79,7 @@ class InvestigationWorkflow:
                 preserve_metric_attributes=self.preserve_metric_attributes,
                 explore_services=self.explore_services,
                 log_contains=self.log_contains,
+                scheduler=scheduler,
             ).run(
                 tools,
                 services,
