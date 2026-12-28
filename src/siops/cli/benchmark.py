@@ -18,6 +18,7 @@ from siops.benchmark_prepare import (
     RCAEvalDataset,
     prepare_rcaeval_benchmark,
 )
+from siops.benchmark_rcaeval import ExportRanking, export_rcaeval_predictions
 
 app = typer.Typer(help="Replay and score known-incident RCA benchmarks.")
 
@@ -126,3 +127,43 @@ def score(
         typer.echo(str(error), err=True)
         raise typer.Exit(1) from None
     typer.echo(result.model_dump_json(indent=2))
+
+
+@app.command("export-rcaeval")
+def export_rcaeval(
+    predictions: Annotated[Path, typer.Argument(help="SIOps prediction ledger.")],
+    case_map: Annotated[Path, typer.Argument(help="Private map from prepare-rcaeval.")],
+    answers: Annotated[
+        Path, typer.Argument(help="Answers JSONL from the official RCAEval export.")
+    ],
+    output: Annotated[
+        Path, typer.Argument(help="New evaluator-side export directory.")
+    ],
+    arm: Annotated[str, typer.Option(help="Benchmark arm to export.")],
+    condition: Annotated[str, typer.Option(help="Replay condition to export.")],
+    seed: Annotated[
+        int | None, typer.Option(help="Required when the condition has several seeds.")
+    ] = None,
+    ranking: Annotated[
+        ExportRanking,
+        typer.Option(help="Choose whether to count rankings from abstained cases."),
+    ] = ExportRanking.OPERATIONAL,
+) -> None:
+    """Write one matched cohort for the official RCAEval scorer."""
+    try:
+        ledger = PredictionLedger.model_validate_json(predictions.read_bytes())
+        index = RCAEvalCaseMap.model_validate_json(case_map.read_bytes())
+        target = export_rcaeval_predictions(
+            ledger,
+            index,
+            answers,
+            output,
+            arm=arm,
+            condition=condition,
+            seed=seed,
+            ranking=ranking,
+        )
+    except (OSError, ValueError) as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from None
+    typer.echo(str(target))

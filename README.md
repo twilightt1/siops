@@ -9,7 +9,7 @@ The [research report](https://github.com/twilightt1/siops/blob/v0.1.0a8/docs/res
 From a Python 3.11 or 3.12 virtual environment, install the release wheel with the telemetry tools.
 
 ```sh
-python -m pip install 'siops[lab] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a19/siops-0.1.0a19-py3-none-any.whl'
+python -m pip install 'siops[lab] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a20/siops-0.1.0a20-py3-none-any.whl'
 siops --version
 ```
 
@@ -19,7 +19,7 @@ Download the small sample generator for this release to try the CLI from any dir
 
 ```sh
 sample_dir=$(mktemp -d)
-curl -fsSL https://raw.githubusercontent.com/twilightt1/siops/v0.1.0a19/examples/make_sample_bundle.py \
+curl -fsSL https://raw.githubusercontent.com/twilightt1/siops/v0.1.0a20/examples/make_sample_bundle.py \
   -o "$sample_dir/make_sample_bundle.py"
 python "$sample_dir/make_sample_bundle.py" "$sample_dir/sample"
 siops inspect "$sample_dir/sample" --seed 4101
@@ -214,6 +214,34 @@ the trusted conclusion, abstention outcome, and prompt and completion tokens.
 
 See the [benchmark SDK notes](docs/developer-guide.md#benchmark-replay) for
 manifest fields and artifact layout.
+
+### Score with the official RCAEval evaluator
+
+On the evaluator side, use [RCAEval's export
+command](https://github.com/phamquiluan/RCAEval/blob/1.12.3/docs/AGENTS.md#1-export)
+to create the official answers JSONL from the corresponding original CSV
+dataset. Pass that file and the private map from `prepare-rcaeval` to SIOps.
+The bridge matches the exact source service, fault and repetition.
+
+```sh
+siops benchmark export-rcaeval ./benchmark-run/predictions.json \
+  ./prepared/evaluator/case-map.json ./agent_tasks/re2-ob.answers.jsonl \
+  ./official-score --arm fixed --condition mask30 --seed 4101
+
+rcaeval-agent evaluate \
+  --answers ./official-score/answers.jsonl \
+  --predictions ./official-score/predictions.jsonl \
+  --json-out ./official-score/result.json
+```
+
+The export contains the matching answer records for that cohort and one
+prediction line per case. Use the service scores from RCAEval, including
+AC@1, AC@3, AC@5, and Avg@5. RCAEval applies its own service normalization,
+including database-service folding. Operational export writes an empty
+ranking on abstention. `--ranking raw` preserves the ledger's raw ranking.
+Export a separate seed when the condition contains several masks. A
+baseline evaluated against these answers still needs matching telemetry
+windows and an explicitly reported query budget for a fair comparison.
 
 ## Capture OpenTelemetry
 

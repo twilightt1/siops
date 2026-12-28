@@ -111,3 +111,12 @@ Reciprocal rank uses the highest-ranked accepted identity and assigns zero
 when no accepted identity is ranked. Pair counts use matching case and seed
 within each condition. A case can appear in both transition lists if different
 seeds produce different outcomes.
+
+Use `export_rcaeval_predictions` from `siops.benchmark_rcaeval` to hand one
+arm, replay condition, and seed to the official RCAEval scorer. It matches
+the ledger's opaque IDs through `RCAEvalCaseMap` to the source cases from
+the upstream answers file, checks service and fault labels, and retains
+the official case IDs and answer fields. The service ranks use unqualified
+names. `predictions.jsonl` carries observed query and token costs when present.
+`export.json` records the selection and the number of nonempty rankings.
+Keep the matched `answers.jsonl` on the evaluator side.
