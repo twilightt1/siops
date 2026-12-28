@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from rich.text import Text
 from typer.testing import CliRunner
 
 from siops.cli import app
@@ -99,7 +100,7 @@ def test_mask_percent_requires_seed_and_accepts_zero(bundle: Path) -> None:
     runner = CliRunner()
     invalid = runner.invoke(app, ["inspect", str(bundle), "--mask-percent", "0"])
     assert invalid.exit_code == 2
-    assert "--mask-percent requires --seed" in invalid.output
+    assert "--mask-percent requires --seed" in Text.from_ansi(invalid.output).plain
     result = runner.invoke(
         app, ["inspect", str(bundle), "--seed", "4101", "--mask-percent", "0"]
     )

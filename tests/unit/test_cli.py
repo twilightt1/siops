@@ -1,5 +1,6 @@
 from importlib.metadata import version
 
+from rich.text import Text
 from typer.testing import CliRunner
 
 from siops.cli import app
@@ -16,5 +17,6 @@ def test_help_lists_the_version_option() -> None:
     result = CliRunner().invoke(app, ["--help"], terminal_width=100)
 
     assert result.exit_code == 0
-    assert "--version" in result.stdout
-    assert "inspect" in result.stdout
+    help_text = Text.from_ansi(result.stdout).plain
+    assert "--version" in help_text
+    assert "inspect" in help_text
