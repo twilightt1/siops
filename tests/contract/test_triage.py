@@ -330,6 +330,124 @@ def test_watch_tails_only_complete_lines_and_publishes_updates(
     assert result.entries == (events[-1].entry,)
 
 
+@pytest.mark.parametrize("command", ["triage", "watch"])
+def test_alert_commands_use_priorities_from_the_captured_inventory(
+    tmp_path: Path, command: str
+) -> None:
+    collector = tmp_path / "collector"
+    collector.mkdir()
+    _write_signal(
+        collector,
+        "metrics",
+        "resourceMetrics",
+        "scopeMetrics",
+        "metrics",
+        [
+            {
+                "name": "error_rate",
+                "gauge": {
+                    "dataPoints": [
+                        {"timeUnixNano": _nanos(t), "asDouble": 0.9 if t >= 6 else 0.1}
+                        for t in range(2, 10)
+                    ]
+                },
+            }
+        ],
+    )
+    metrics = collector / "metrics.jsonl"
+    batch = json.loads(metrics.read_text())
+    resources = batch["resourceMetrics"]
+    for name, namespace in (
+        ("checkout", "east"),
+        ("checkout", "west"),
+        ("payment", "west"),
+    ):
+        resources.append(
+            {
+                "resource": {
+                    "attributes": [
+                        {"key": "service.name", "value": {"stringValue": name}},
+                        {
+                            "key": "service.namespace",
+                            "value": {"stringValue": namespace},
+                        },
+                    ]
+                },
+                "scopeMetrics": resources[0]["scopeMetrics"],
+            }
+        )
+    metrics.write_text(json.dumps(batch) + "\n", encoding="utf-8")
+    probes = tmp_path / "probes.jsonl"
+    probes.write_text(
+        "\n".join(
+            _probe(t, 500 if 5 <= t <= 8 else 204).model_dump_json() for t in range(12)
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    out = tmp_path / command
+    target = ServiceId(name="payment", namespace="west")
+    options = (
+        ["--idle-timeout", "0.1", "--settle-seconds", "0"] if command == "watch" else []
+    )
+    cli = CliRunner()
+    result = cli.invoke(
+        app,
+        [
+            command,
+            str(probes),
+            str(collector),
+            str(out),
+            *options,
+            "--window-seconds",
+            "4",
+            "--queries",
+            "1",
+            "--prioritize-service",
+            "absent",
+            "--prioritize-service",
+            "checkout",
+            "--prioritize-service",
+            target.model_dump_json(),
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    (entry,) = TriageRun.model_validate_json((out / "triage.json").read_bytes()).entries
+    assert entry.investigation is not None
+    (call,) = entry.investigation.calls
+    assert call.service == target
+    assert entry.investigation.candidates[0].service == target
+    if command == "watch":
+        events = [
+            WatchEvent.model_validate_json(line) for line in result.stdout.splitlines()
+        ]
+        assert [event.action for event in events] == ["opened", "recovered", "finished"]
+        assert events[-1].entry == entry
+
+    checked = cli.invoke(app, ["verify", str(out)])
+    assert checked.exit_code == 0, checked.output
+    replay = cli.invoke(
+        app,
+        [
+            "agent",
+            str(out / entry.incident_id / "bundle"),
+            "--evidence-dir",
+            str(tmp_path / "replay"),
+            "--queries",
+            "1",
+            "--window-seconds",
+            "4",
+            "--prioritize-service",
+            target.model_dump_json(),
+        ],
+    )
+    assert replay.exit_code == 0, replay.output
+    assert (
+        json.loads(replay.stdout)["candidates"]
+        == entry.investigation.model_dump(mode="json")["candidates"]
+    )
+
+
 def test_session_waits_for_both_probe_coverage_and_collector_settling(
     tmp_path: Path,
 ) -> None:

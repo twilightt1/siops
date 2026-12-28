@@ -1,6 +1,6 @@
 """Turn observed probe alerts into local, auditable RCA runs."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from datetime import datetime, timedelta
 from math import isfinite
 from pathlib import Path
@@ -12,6 +12,7 @@ from pydantic import model_validator
 from siops.adapters.otlp import OTLPFileReader
 from siops.agent.evidence import EvidenceStore
 from siops.agent.investigation import InvestigationReport, Investigator, Policy
+from siops.agent.priorities import ServiceSelection, resolve_priorities
 from siops.agent.tools import InvestigationTools
 from siops.alerts import Alert, AlertDetector, ProbeOutcome
 from siops.telemetry import Incident, ServiceId, TelemetryReader, TimeWindow
@@ -65,6 +66,7 @@ class TriageSession:
         timeout: float = 30,
         investigator: Investigator | None = None,
         bundle_input: bool = False,
+        prioritize_services: Sequence[ServiceSelection] = (),
     ) -> None:
         if (
             window <= timedelta(0)
@@ -86,6 +88,7 @@ class TriageSession:
         self._window = window
         self._telemetry = telemetry
         self._bundle_input = bundle_input
+        self._prioritize_services = tuple(prioritize_services)
         self._investigator = (
             investigator if investigator is not None else Investigator(Policy.FIXED)
         )
@@ -158,6 +161,9 @@ class TriageSession:
                 services,
                 reference=TimeWindow(start=entry.window.start, end=pivot),
                 incident=TimeWindow(start=pivot, end=entry.window.end),
+                priorities=resolve_priorities(
+                    self._prioritize_services, services, strict=False
+                ),
             )
             case.rename(destination / entry.incident_id)
         return entry.model_copy(
@@ -213,6 +219,7 @@ def triage_probes(
     timeout: float = 30,
     investigator: Investigator | None = None,
     bundle_input: bool = False,
+    prioritize_services: Sequence[ServiceSelection] = (),
 ) -> TriageRun:
     """Replay recorded probe completions once Collector files have flushed."""
     if destination.exists() or destination.is_symlink():
@@ -227,6 +234,7 @@ def triage_probes(
         timeout=timeout,
         investigator=investigator,
         bundle_input=bundle_input,
+        prioritize_services=prioritize_services,
     )
     for outcome in outcomes:
         session.observe(outcome)

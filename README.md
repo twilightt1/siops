@@ -9,7 +9,7 @@ The [research report](https://github.com/twilightt1/siops/blob/v0.1.0a8/docs/res
 From a Python 3.11 or 3.12 virtual environment, install the release wheel with the telemetry tools.
 
 ```sh
-python -m pip install 'siops[lab] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a14/siops-0.1.0a14-py3-none-any.whl'
+python -m pip install 'siops[lab] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a15/siops-0.1.0a15-py3-none-any.whl'
 siops --version
 ```
 
@@ -19,7 +19,7 @@ Download the small sample generator for this release to try the CLI from any dir
 
 ```sh
 sample_dir=$(mktemp -d)
-curl -fsSL https://raw.githubusercontent.com/twilightt1/siops/v0.1.0a14/examples/make_sample_bundle.py \
+curl -fsSL https://raw.githubusercontent.com/twilightt1/siops/v0.1.0a15/examples/make_sample_bundle.py \
   -o "$sample_dir/make_sample_bundle.py"
 python "$sample_dir/make_sample_bundle.py" "$sample_dir/sample"
 siops inspect "$sample_dir/sample" --seed 4101
@@ -144,6 +144,13 @@ Open `received/report.html` in a browser. Use `siops agent` on an exported alert
 Each line in the probe log carries a timezone-aware `observed_at`, a `service` identity object, and an HTTP `status` or `null` for transport failure. The default opens an alert after two consecutive 5xx or failed probes and closes it after two responses below 500. A gap longer than ten seconds resets a streak. The workflow uses 30 seconds of telemetry on either side of detection and five fixed queries. Run triage after the Collector has flushed the window.
 
 Use `siops watch ./probes.jsonl ./otlp ./live-run` while a producer appends probe outcomes. It emits JSON Lines for alert opening, recovery and completed investigation. It updates `triage.json` as events occur, so `siops report` can read the result while the watcher is running. Investigation starts when the probe stream covers the post-alert window and the five-second Collector settling period has passed.
+
+Both `triage` and `watch` accept repeatable `--prioritize-service` options. Each alert resolves the ordered names or JSON service identities against its captured inventory. Missing or ambiguous choices are skipped for that alert. Replay an exported bundle with `siops agent` using the same query budget, windows and priority order for the services present in the bundle.
+
+```sh
+siops watch ./probes.jsonl ./otlp ./live-run \
+  --prioritize-service checkout --prioritize-service inventory
+```
 
 For long-running OTLP file exports, enable size rotation on each [Collector file exporter](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/v0.166.0/exporter/fileexporter/README.md#file-rotation). Use uncompressed JSON Lines with the active filenames `metrics.jsonl`, `logs.jsonl` and `traces.jsonl`. For example, set `rotation: {max_megabytes: 16, max_backups: 3}`. SIOps reads the retained timestamped segments and the active file before filtering by event time. Each signal supports up to eight files, each up to 64 MiB and each batch up to 8 MiB. Size retention to cover the full incident window and Collector settling period.
 

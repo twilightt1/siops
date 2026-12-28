@@ -12,6 +12,8 @@ from siops.alerts import ProbeOutcome
 from siops.triage import TriageSession, triage_probes
 from siops.watch import WatchEvent, watch_probes
 
+from ._priorities import PriorityOption, parse_service_priorities
+
 
 def _read_probes(path: Path) -> Iterator[ProbeOutcome]:
     with path.open("r", encoding="utf-8") as stream:
@@ -40,6 +42,7 @@ def triage_capture(
     bundle_input: Annotated[
         bool, typer.Option(help="Read telemetry from a recorded Parquet bundle.")
     ] = False,
+    prioritize_service: PriorityOption = None,
 ) -> None:
     """Detect probe failure episodes and capture and investigate their telemetry."""
     try:
@@ -54,6 +57,7 @@ def triage_capture(
             max_queries=queries,
             timeout=timeout,
             bundle_input=bundle_input,
+            prioritize_services=parse_service_priorities(prioritize_service),
             investigator=Investigator(
                 policy, preserve_metric_attributes=preserve_metric_attributes
             ),
@@ -85,6 +89,7 @@ def watch_capture(
     preserve_metric_attributes: Annotated[
         bool, typer.Option(help="Score each set of metric attributes separately.")
     ] = False,
+    prioritize_service: PriorityOption = None,
 ) -> None:
     """Follow appended probe outcomes and emit alert and investigation events."""
     try:
@@ -103,6 +108,7 @@ def watch_capture(
                 window=timedelta(seconds=window_seconds),
                 max_queries=queries,
                 timeout=timeout,
+                prioritize_services=parse_service_priorities(prioritize_service),
                 investigator=Investigator(
                     policy, preserve_metric_attributes=preserve_metric_attributes
                 ),

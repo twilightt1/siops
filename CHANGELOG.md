@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0a15
+
+- Added `--prioritize-service` to `siops triage` and `siops watch`. Each investigation resolves the hints using its captured service inventory and retains the configured query budget.
+
 ## 0.1.0a14
 
 - Added a Parquet adapter and Incident Bundle export for RE3-Sock Shop with a separate evaluator label API.
