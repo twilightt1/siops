@@ -36,7 +36,44 @@ The native and rotated results measure order sensitivity on the same six-service
 
 [Per-replay ranking and acquisition results](https://github.com/twilightt1/siops/releases/download/v0.1.0a6/otel-query-coverage-results.json) · [Detection scorecard](https://github.com/twilightt1/siops/releases/download/v0.1.0a6/otel-expanded-detection-results.json)
 
-## Reproduce
+## Replay the released data
+
+Alpha 7 provides separate prediction inputs and evaluator labels for the alpha 6 RCA result. The inputs contain 14 episode records and 12 investigated alert bundles at the two-failure threshold. The eight sustained episodes are the RCA scoring set.
+
+The export keeps the service inventory, metric samples, trace error indicators and timestamps. It removes metric attributes, logs and prior investigation reports. It discards span names and other span attributes and remaps correlation IDs within each bundle. The masks still use the six-service, three-modality universe. The inventory comparison queries metrics and traces. Scores can match the earlier experiment byte for byte while evidence IDs reflect the released telemetry fields.
+
+From a checkout of tag `v0.1.0a7`, install the locked Python dependencies and download the prediction archive. Verify each release file before using it.
+
+```sh
+uv sync --locked --extra lab --python 3.12
+replay_dir=$(mktemp -d)
+release_url=https://github.com/twilightt1/siops/releases/download/v0.1.0a7
+curl -fsSL "$release_url/SHA256SUMS" -o "$replay_dir/SHA256SUMS"
+fetch_asset() {
+  curl -fsSL "$release_url/$1" -o "$replay_dir/$1" &&
+    (cd "$replay_dir" && awk -v name="$1" '$2 == name' SHA256SUMS | shasum -a 256 -c)
+}
+fetch_asset otel-query-coverage-inputs.tar.gz
+tar -xzf "$replay_dir/otel-query-coverage-inputs.tar.gz" -C "$replay_dir"
+uv run --locked --extra lab python benchmarks/otel_rca_factorial.py inventory-predict \
+  --source "$replay_dir/inputs" --output "$replay_dir/predictions"
+```
+
+Download the evaluator archive after predictions are written.
+
+```sh
+fetch_asset otel-query-coverage-labels.tar.gz
+fetch_asset otel-query-coverage-results.json
+tar -xzf "$replay_dir/otel-query-coverage-labels.tar.gz" -C "$replay_dir"
+uv run --locked --extra lab python benchmarks/otel_rca_factorial.py inventory-score \
+  --predictions "$replay_dir/predictions" --evaluator "$replay_dir/labels" \
+  --output "$replay_dir/replayed.json"
+cmp "$replay_dir/replayed.json" "$replay_dir/otel-query-coverage-results.json"
+```
+
+The archive starts from recorded alert windows. It reproduces the RCA comparison. The live workflow below collects probe outcomes and allows detector threshold evaluation.
+
+## Collect a fresh cohort
 
 ```sh
 bash examples/otel-demo/validate.sh "$DEMO_CHECKOUT" "$NEW_OUTPUT" expanded
@@ -48,3 +85,5 @@ uv run --locked --extra lab python benchmarks/otel_rca_factorial.py inventory-st
 The runner writes all prediction ledgers before reading the evaluator labels. It scores each rotation separately and writes the pooled sensitivity table in `inventory/results.json`. Rotation 0 uses the native service order.
 
 Each session produced about 59 MiB of trace data in the measured run. The local reader accepts up to 64 MiB per uncompressed signal file.
+
+To export the same public fields from a fresh run of this isolated demo, use `benchmarks/export_otel_inventory_replay.py --predictions "$NEW_OUTPUT/predictions" --evaluator "$NEW_OUTPUT" --output "$NEW_OUTPUT/replay"`. Review the exported data before distributing it.

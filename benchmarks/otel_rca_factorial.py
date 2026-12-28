@@ -5,6 +5,7 @@ from datetime import datetime
 from pathlib import Path
 
 from otel_demo_e2e import cases
+from otel_replay_windows import ReplayWindows
 from re2_ob_rca import read, write
 
 _AVAILABILITY_POLICIES = {
@@ -33,6 +34,7 @@ _EXPANDED = (
     "recommendation",
 )
 _INVENTORY_MASKS = (4101, 4102, 4103, 4104, 4105)
+_CONDITIONS = {"full": (None,), "masked": _INVENTORY_MASKS}
 
 
 def predict(
@@ -48,7 +50,6 @@ def predict(
     from siops.rca.rankers import service_key
     from siops.telemetry import TimeWindow
     from siops.telemetry.replay import ReplayReader
-    from siops.triage import TriageRun
 
     if not 0 <= rotation < len(_EXPANDED) or (rotation and profile != "inventory"):
         raise ValueError("service rotation is only supported by the expanded inventory")
@@ -56,7 +57,7 @@ def predict(
     rows = []
     for index, (session, case) in enumerate(cases("crossover"), 1):
         recorded = source / session / case / str(_DETECTION_FAILURES)
-        triage = TriageRun.model_validate_json((recorded / "triage.json").read_bytes())
+        triage = ReplayWindows.read(recorded)
         if triage.failures != _DETECTION_FAILURES or triage.window_seconds != 30:
             raise ValueError("expected the fixed detector and 30-second windows")
         runs = []
@@ -395,27 +396,42 @@ def _summarize(groups, profile: str):
     return summaries
 
 
-def inventory_study(source: Path, evaluator: Path, output: Path) -> None:
+def _inventory_path(directory: Path, seed: int | None) -> Path:
+    return directory / (str(seed) if seed is not None else "full")
+
+
+def inventory_predict(source: Path, output: Path) -> None:
     output.mkdir()
-    plan = {}
     for rotation in range(len(_EXPANDED)):
         root = output / f"rotation-{rotation}"
         root.mkdir()
-        for condition, seeds in (("full", (None,)), ("masked", _INVENTORY_MASKS)):
-            paths = []
+        for seeds in _CONDITIONS.values():
             for seed in seeds:
-                destination = root / (str(seed) if seed is not None else "full")
-                predict(source, destination, seed, "inventory", rotation)
-                paths.append(destination / "predictions.json")
-            plan.setdefault(condition, []).append((paths, root / f"{condition}.json"))
+                predict(
+                    source, _inventory_path(root, seed), seed, "inventory", rotation
+                )
 
+
+def inventory_score(predictions: Path, evaluator: Path, output: Path) -> None:
     results = {}
-    for condition, rounds in plan.items():
+    for condition, seeds in _CONDITIONS.items():
+        expected_seeds = [seed for seed in seeds if seed is not None]
         scores = []
         rows = []
-        for paths, scored_path in rounds:
+        for rotation in range(len(_EXPANDED)):
+            root = predictions / f"rotation-{rotation}"
+            paths = [_inventory_path(root, seed) / "predictions.json" for seed in seeds]
+            scored_path = root / f"{condition}.json"
             score(paths, evaluator, scored_path, "inventory")
             scored = read(scored_path)
+            if scored["rotation"] != rotation:
+                raise ValueError(
+                    "scored rotation does not match the prediction directory"
+                )
+            if scored["mask_seeds"] != expected_seeds:
+                raise ValueError(
+                    "scored seeds differ from the locked inventory comparison"
+                )
             scores.append(scored)
             rows.extend(scored["rows"])
         groups = {
@@ -442,7 +458,12 @@ def inventory_study(source: Path, evaluator: Path, output: Path) -> None:
             "rotations": scores,
             "summaries": _summarize(groups, "inventory"),
         }
-    write(output / "results.json", {"profile": "inventory", "conditions": results})
+    write(output, {"profile": "inventory", "conditions": results})
+
+
+def inventory_study(source: Path, evaluator: Path, output: Path) -> None:
+    inventory_predict(source, output)
+    inventory_score(output, evaluator, output / "results.json")
 
 
 if __name__ == "__main__":
@@ -465,6 +486,13 @@ if __name__ == "__main__":
     study.add_argument("--source", type=Path, required=True)
     study.add_argument("--evaluator", type=Path, required=True)
     study.add_argument("--output", type=Path, required=True)
+    study_predict = commands.add_parser("inventory-predict")
+    study_predict.add_argument("--source", type=Path, required=True)
+    study_predict.add_argument("--output", type=Path, required=True)
+    study_score = commands.add_parser("inventory-score")
+    study_score.add_argument("--predictions", type=Path, required=True)
+    study_score.add_argument("--evaluator", type=Path, required=True)
+    study_score.add_argument("--output", type=Path, required=True)
     arguments = parser.parse_args()
     if arguments.command == "predict":
         predict(
@@ -481,5 +509,9 @@ if __name__ == "__main__":
             arguments.output,
             arguments.profile,
         )
+    elif arguments.command == "inventory-predict":
+        inventory_predict(arguments.source, arguments.output)
+    elif arguments.command == "inventory-score":
+        inventory_score(arguments.predictions, arguments.evaluator, arguments.output)
     else:
         inventory_study(arguments.source, arguments.evaluator, arguments.output)

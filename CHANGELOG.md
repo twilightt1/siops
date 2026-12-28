@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0a7
+
+- Published minimized OpenTelemetry replay inputs and separate evaluator labels for the six-service benchmark.
+- Added separate commands to write prediction ledgers and score all six service orders.
+
+The released data reproduces the alpha 6 RCA scorecard. The live fixture remains available for collecting and evaluating a fresh cohort.
+
 ## 0.1.0a6
 
 - Added a six-service OpenTelemetry fixture and a reproducible five-query comparison across native and rotated service order.
