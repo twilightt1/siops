@@ -112,7 +112,7 @@ jobs:
           jq '.arms += [{"name":"graph","mode":"snapshot","ranker":"graph"}]' "$sample_dir/prepared/benchmark.json" > "$sample_dir/benchmark.json"
           "${wheel_run[@]}" siops benchmark predict "$sample_dir/benchmark.json" "$sample_dir/prepared/bundles" "$sample_dir/benchmark"
           "${wheel_run[@]}" siops benchmark score "$sample_dir/benchmark/predictions.json" "$sample_dir/prepared/evaluator/labels.json" > "$sample_dir/scores.json"
-          jq -e '[.summaries[] | select(.condition == "full")] | length == 3 and all(.[]; .top1 == 1 and .queries == 5)' "$sample_dir/scores.json"
+          jq -e '[.summaries[] | select(.condition == "full")] | length == 3 and all(.[]; .top1 == 1 and .selective_accuracy == 1 and .queries == 5)' "$sample_dir/scores.json"
           printf '%s\n' '{"case_id":"re2-ob-0017","dataset":"re2-ob","source":"inventory_cpu/1","service":"inventory","fault":"cpu","indicator":"cpu","answer_in_candidates":true,"indicator_in_candidates":true,"n_candidate_services":2,"n_candidate_indicators":2}' > "$sample_dir/official-answers.jsonl"
           "${wheel_run[@]}" siops benchmark export-rcaeval "$sample_dir/benchmark/predictions.json" "$sample_dir/prepared/evaluator/case-map.json" "$sample_dir/official-answers.jsonl" "$sample_dir/official-score" --arm fixed --condition full
           cmp "$sample_dir/official-answers.jsonl" "$sample_dir/official-score/answers.jsonl"

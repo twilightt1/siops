@@ -117,6 +117,19 @@ when no accepted identity is ranked. Pair counts use matching case and seed
 within each condition. A case can appear in both transition lists if different
 seeds produce different outcomes.
 
+`selective_accuracy` is the share of answered rows with the correct service
+ranked first. It is `null` at zero coverage. Selective risk is one minus
+selective accuracy wherever accuracy is defined.
+
+Load `BenchmarkGroups` on the evaluator side and pass it as `groups` to
+`score_benchmark` for a paired raw Top-1 interval. The file needs one entry
+for every ledger case and at least two groups. Each bootstrap draw resamples
+whole groups with replacement, preserving the paired differences, group sizes,
+and seeds. Within a condition every incident has the same number of seeds, so
+the estimate weights incidents equally. The output records the resampling
+seed and count, the number of incidents and groups, and the minimum and
+maximum effect after omitting one group. The results omit group names.
+
 Use `export_rcaeval_predictions` from `siops.benchmark_rcaeval` to hand one
 arm, replay condition, and seed to the official RCAEval scorer. It matches
 the ledger's opaque IDs through `RCAEvalCaseMap` to the source cases from

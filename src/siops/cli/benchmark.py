@@ -8,6 +8,7 @@ from pydantic import ValidationError
 
 from siops.agent.reasoning import ModelCallError, ModelIdentityError
 from siops.benchmark import (
+    BenchmarkGroups,
     BenchmarkLabels,
     BenchmarkManifest,
     PredictionLedger,
@@ -117,12 +118,28 @@ def predict(
 def score(
     predictions: Annotated[Path, typer.Argument(help="Ledger from benchmark predict.")],
     labels: Annotated[Path, typer.Argument(help="Evaluator-only service labels.")],
+    groups: Annotated[
+        Path | None, typer.Option(help="Evaluator-only case group assignments.")
+    ] = None,
+    bootstrap_resamples: Annotated[int, typer.Option(min=2)] = 2_000,
+    bootstrap_seed: Annotated[int, typer.Option()] = 0,
 ) -> None:
     """Emit quality, cost and paired outcomes without reading telemetry."""
     try:
         ledger = PredictionLedger.model_validate_json(predictions.read_bytes())
         truth = BenchmarkLabels.model_validate_json(labels.read_bytes())
-        result = score_benchmark(ledger, truth)
+        assignments = (
+            BenchmarkGroups.model_validate_json(groups.read_bytes())
+            if groups is not None
+            else None
+        )
+        result = score_benchmark(
+            ledger,
+            truth,
+            groups=assignments,
+            bootstrap_resamples=bootstrap_resamples,
+            bootstrap_seed=bootstrap_seed,
+        )
     except (OSError, ValueError) as error:
         typer.echo(str(error), err=True)
         raise typer.Exit(1) from None

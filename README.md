@@ -9,7 +9,7 @@ The [research report](https://github.com/twilightt1/siops/blob/v0.1.0a8/docs/res
 From a Python 3.11 or 3.12 virtual environment, install the release wheel with the telemetry tools.
 
 ```sh
-python -m pip install 'siops[lab] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a21/siops-0.1.0a21-py3-none-any.whl'
+python -m pip install 'siops[lab] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a22/siops-0.1.0a22-py3-none-any.whl'
 siops --version
 ```
 
@@ -19,7 +19,7 @@ Download the small sample generator for this release to try the CLI from any dir
 
 ```sh
 sample_dir=$(mktemp -d)
-curl -fsSL https://raw.githubusercontent.com/twilightt1/siops/v0.1.0a21/examples/make_sample_bundle.py \
+curl -fsSL https://raw.githubusercontent.com/twilightt1/siops/v0.1.0a22/examples/make_sample_bundle.py \
   -o "$sample_dir/make_sample_bundle.py"
 python "$sample_dir/make_sample_bundle.py" "$sample_dir/sample"
 siops inspect "$sample_dir/sample" --seed 4101
@@ -182,7 +182,8 @@ siops benchmark score ./benchmark-run/predictions.json labels.json > scores.json
 ```
 
 The scorer needs only SIOps and the two JSON files. It reports Top-1 and MRR
-from raw rankings, coverage and operational Top-1 after abstention, query
+from raw rankings, coverage and operational Top-1 after abstention, selective
+accuracy among answered rows, query
 counts and statuses, records read, median replay time, and paired Top-1
 transitions within each condition. `queries` and `timeout_seconds` apply to
 agent arms. Snapshot arms read two metric windows per service and one trace
@@ -216,6 +217,29 @@ the trusted conclusion, abstention outcome, and prompt and completion tokens.
 
 See the [benchmark SDK notes](docs/developer-guide.md#benchmark-replay) for
 manifest fields and artifact layout.
+
+### Report paired uncertainty
+
+To measure paired Top-1 uncertainty, supply an evaluator-only JSON file that
+assigns every opaque case ID to one incident group. Put repeats of the same
+fault scenario in the same group and choose the group assignments before scoring.
+
+```json
+{"cases": [{"id": "case-001", "group": "scenario-a"},
+           {"id": "case-002", "group": "scenario-a"},
+           {"id": "case-003", "group": "scenario-b"}]}
+```
+
+```sh
+siops benchmark score ./benchmark-run/predictions.json ./prepared/evaluator/labels.json \
+  --groups ./prepared/evaluator/groups.json --bootstrap-seed 4101 \
+  --bootstrap-resamples 10000 > scores.json
+```
+
+Each comparison reports a 95% percentile interval for the raw Top-1
+difference, and the range of differences after dropping one group at a time.
+The resampling keeps all mask seeds of an incident and its paired predictions
+together. Interpret intervals from few groups as exploratory.
 
 ### Score with the official RCAEval evaluator
 

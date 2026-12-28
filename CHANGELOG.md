@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0a22
+
+- Benchmark scoring reports selective accuracy at the observed coverage. Supply evaluator-side case groups to report paired Top-1 bootstrap intervals and leave-one-group-out sensitivity across telemetry seeds.
+
 ## 0.1.0a21
 
 - Added a configurable initial pass over distinct services for the investigator, benchmark arms, and agent, triage, and watch commands. Fixed and adaptive arms can start with the same metrics queries before following their own policies.

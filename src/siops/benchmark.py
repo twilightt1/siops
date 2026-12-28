@@ -2,7 +2,8 @@
 
 from collections import Counter, defaultdict
 from itertools import combinations
-from statistics import mean, median
+from random import Random
+from statistics import mean, median, quantiles
 from typing import Annotated, Literal, Self
 
 from pydantic import Field, StringConstraints, model_validator
@@ -283,6 +284,18 @@ class BenchmarkLabels(TelemetryModel):
     cases: Annotated[tuple[BenchmarkLabel, ...], Field(min_length=1)]
 
 
+class BenchmarkGroup(TelemetryModel):
+    id: Identifier
+    group: Identifier
+
+
+class BenchmarkGroups(TelemetryModel):
+    """Evaluator-only assignment of incidents to independent sampling groups."""
+
+    schema_version: Literal["0.1"] = "0.1"
+    cases: Annotated[tuple[BenchmarkGroup, ...], Field(min_length=1)]
+
+
 class ModelUsage(TelemetryModel):
     prompt_tokens: Count
     completion_tokens: Count
@@ -297,10 +310,22 @@ class BenchmarkSummary(TelemetryModel):
     mrr: float
     operational_top1: float
     coverage: float
+    selective_accuracy: float | None = None
     cost: QueryCost
     queries: int
     median_seconds: float
     model_usage: ModelUsage | None = None
+
+
+class GroupedTop1Interval(TelemetryModel):
+    lower: float
+    upper: float
+    groups: Count
+    cases: Count
+    resamples: Count
+    seed: int
+    leave_one_group_out_min: float
+    leave_one_group_out_max: float
 
 
 class PairedComparison(TelemetryModel):
@@ -312,6 +337,7 @@ class PairedComparison(TelemetryModel):
     incorrect_to_correct: int
     harmed_cases: tuple[Identifier, ...]
     rescued_cases: tuple[Identifier, ...]
+    top1_interval_95: GroupedTop1Interval | None = None
 
 
 class BenchmarkEvaluation(TelemetryModel):
@@ -331,6 +357,8 @@ def _summarize(
         records=sum(row.cost.records for row, _ in rows),
         late=sum(row.cost.late for row, _ in rows),
     )
+    answered = [rank for row, rank in rows if not row.abstained]
+    correct = answered.count(1)
     conclusions = [row.conclusion for row, _ in rows if row.conclusion is not None]
     return BenchmarkSummary(
         condition=condition,
@@ -338,8 +366,9 @@ def _summarize(
         observations=len(rows),
         top1=mean(rank == 1 for _, rank in rows),
         mrr=mean(1 / rank if rank else 0 for _, rank in rows),
-        operational_top1=mean(rank == 1 and not row.abstained for row, rank in rows),
-        coverage=mean(not row.abstained for row, _ in rows),
+        operational_top1=correct / len(rows),
+        coverage=len(answered) / len(rows),
+        selective_accuracy=correct / len(answered) if answered else None,
         cost=cost,
         queries=cost.queries,
         median_seconds=median(row.elapsed_seconds for row, _ in rows),
@@ -357,13 +386,67 @@ def _summarize(
     )
 
 
+def _grouped_top1_interval(
+    pairing_deltas: Counter[str],
+    groups: dict[str, str],
+    seeds_per_case: int,
+    resamples: int,
+    seed: int,
+) -> GroupedTop1Interval:
+    cases_by_group: dict[str, list[str]] = defaultdict(list)
+    for case, group in groups.items():
+        cases_by_group[group].append(case)
+    group_totals = [
+        (sum(pairing_deltas[case] for case in cases), len(cases))
+        for _, cases in sorted(cases_by_group.items())
+    ]
+    generator = Random(seed)
+    estimates = []
+    for _ in range(resamples):
+        sample = generator.choices(group_totals, k=len(group_totals))
+        estimates.append(
+            sum(delta for delta, _ in sample)
+            / (seeds_per_case * sum(cases for _, cases in sample))
+        )
+    bounds = quantiles(estimates, n=40, method="inclusive")
+    total_delta = sum(pairing_deltas.values())
+    leave_one_out = [
+        (total_delta - delta) / (seeds_per_case * (len(groups) - cases))
+        for delta, cases in group_totals
+    ]
+    return GroupedTop1Interval(
+        lower=bounds[0],
+        upper=bounds[-1],
+        groups=len(group_totals),
+        cases=len(groups),
+        resamples=resamples,
+        seed=seed,
+        leave_one_group_out_min=min(leave_one_out),
+        leave_one_group_out_max=max(leave_one_out),
+    )
+
+
 def score_benchmark(
-    ledger: PredictionLedger, labels: BenchmarkLabels
+    ledger: PredictionLedger,
+    labels: BenchmarkLabels,
+    *,
+    groups: BenchmarkGroups | None = None,
+    bootstrap_resamples: int = 2_000,
+    bootstrap_seed: int = 0,
 ) -> BenchmarkEvaluation:
     """Score immutable prediction rows without replay dependencies or telemetry."""
     targets = {label.id: frozenset(label.services) for label in labels.cases}
     if len(targets) != len(labels.cases) or set(targets) != set(ledger.bundles):
         raise ValueError("labels must contain exactly one entry per benchmark case")
+    group_ids = {}
+    if groups is not None:
+        group_ids = {case.id: case.group for case in groups.cases}
+        if len(group_ids) != len(groups.cases) or set(group_ids) != set(targets):
+            raise ValueError("groups must contain exactly one entry per benchmark case")
+        if len(set(group_ids.values())) < 2:
+            raise ValueError("bootstrap requires at least two distinct case groups")
+        if bootstrap_resamples < 2:
+            raise ValueError("bootstrap requires at least two resamples")
     grouped: dict[tuple[str, str], dict[tuple[str, int], tuple[Prediction, int]]] = (
         defaultdict(dict)
     )
@@ -389,12 +472,15 @@ def score_benchmark(
             challenger = grouped[condition.name, second.name]
             harmed = []
             rescued = []
+            pairing_deltas: Counter[str] = Counter()
             for (case_id, seed), (_, rank) in baseline.items():
                 alternative = challenger[case_id, seed][1]
-                if rank == 1 and alternative != 1:
+                delta = int(alternative == 1) - int(rank == 1)
+                if delta < 0:
                     harmed.append(case_id)
-                if rank != 1 and alternative == 1:
+                elif delta > 0:
                     rescued.append(case_id)
+                pairing_deltas[case_id] += delta
             comparisons.append(
                 PairedComparison(
                     condition=condition.name,
@@ -405,6 +491,17 @@ def score_benchmark(
                     incorrect_to_correct=len(rescued),
                     harmed_cases=tuple(sorted(set(harmed))),
                     rescued_cases=tuple(sorted(set(rescued))),
+                    top1_interval_95=(
+                        _grouped_top1_interval(
+                            pairing_deltas,
+                            group_ids,
+                            len(condition.seeds),
+                            bootstrap_resamples,
+                            bootstrap_seed,
+                        )
+                        if group_ids
+                        else None
+                    ),
                 )
             )
     return BenchmarkEvaluation(
