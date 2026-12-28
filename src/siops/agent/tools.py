@@ -73,7 +73,7 @@ class InvestigationTools:
         *,
         max_queries: int,
         timeout_seconds: float,
-        max_records: int = 1_000,
+        max_records: int = 12_000,
         as_of: datetime | None = None,
         clock: Callable[[], float] = monotonic,
     ) -> None:

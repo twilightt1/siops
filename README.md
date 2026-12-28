@@ -53,4 +53,12 @@ uv run --extra lab siops investigate ./incident-0042 --detector robust --ranker 
 
 The command compares telemetry before and after the observation midpoint. Set `--incident-at` to use another timezone-aware event marker. The detectors are `robust` and `isolation-forest`, and the rankers are `anomaly`, `temporal` and `graph`. JSON output includes ranked services, metric shifts, trace edges and truncation indicators. No API key is required.
 
+Run the deterministic investigation workflow with a query cap and an evidence directory.
+
+```sh
+uv run --extra lab siops agent ./incident-0042 --queries 5 --evidence-dir ./run/evidence
+```
+
+The default fixed policy uses a preset query order. `--policy adaptive` selects each subsequent query from the evidence received so far. Both use the same evidence scoring. `--mask-seed` applies the 30% replay mask. The report links the observed candidates to saved query responses by artifact ID and records abstention, tool calls and the stop reason. See the [RE2-OB development comparison](benchmarks/re2_ob_agent_dev.md).
+
 SIOps is available under the [Apache License, Version 2.0](LICENSE).
