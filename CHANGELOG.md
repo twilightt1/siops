@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0a17
+
+- Added `siops probe` to poll an HTTP endpoint and stream status outcomes directly to `siops watch` or `siops triage`.
+
 ## 0.1.0a16
 
 - Added `siops benchmark predict` to replay label-free Incident Bundles under shared telemetry conditions with deterministic agent and snapshot RCA modes.

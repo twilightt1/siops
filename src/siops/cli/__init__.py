@@ -11,6 +11,7 @@ from .capture import capture_otlp
 from .export import export_run
 from .inspect import inspect_bundle
 from .investigate import investigate_bundle
+from .probe import record_http_probes
 from .report import report_triage
 from .triage import triage_capture, watch_capture
 from .verify import verify_run
@@ -23,6 +24,7 @@ app.command("agent")(investigate_agent)
 app.command("capture")(capture_otlp)
 app.command("triage")(triage_capture)
 app.command("watch")(watch_capture)
+app.command("probe")(record_http_probes)
 app.command("report")(report_triage)
 app.command("verify")(verify_run)
 app.command("export")(export_run)
