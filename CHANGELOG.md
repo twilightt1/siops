@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0a23
+
+- Added offline risk–coverage scoring for deterministic agent predictions and an optional minimum score margin for abstention in the SDK, CLI, and benchmark replay. The filter keeps the query history, ranking, and evidence.
+
 ## 0.1.0a22
 
 - Benchmark scoring reports selective accuracy at the observed coverage. Supply evaluator-side case groups to report paired Top-1 bootstrap intervals and leave-one-group-out sensitivity across telemetry seeds.

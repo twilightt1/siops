@@ -47,6 +47,9 @@ def triage_capture(
         int | None,
         typer.Option(min=0, help="Query distinct services before policy follow-ups."),
     ] = None,
+    min_score_margin: Annotated[
+        float, typer.Option(min=0, help="Abstain below this deterministic score gap.")
+    ] = 0.0,
 ) -> None:
     """Detect probe failure episodes and capture and investigate their telemetry."""
     try:
@@ -66,6 +69,7 @@ def triage_capture(
                 policy,
                 preserve_metric_attributes=preserve_metric_attributes,
                 explore_services=explore_services,
+                min_score_margin=min_score_margin,
             ),
         )
     except ModuleNotFoundError as error:
@@ -100,6 +104,9 @@ def watch_capture(
         int | None,
         typer.Option(min=0, help="Query distinct services before policy follow-ups."),
     ] = None,
+    min_score_margin: Annotated[
+        float, typer.Option(min=0, help="Abstain below this deterministic score gap.")
+    ] = 0.0,
 ) -> None:
     """Follow appended probe outcomes and emit alert and investigation events."""
     try:
@@ -123,6 +130,7 @@ def watch_capture(
                     policy,
                     preserve_metric_attributes=preserve_metric_attributes,
                     explore_services=explore_services,
+                    min_score_margin=min_score_margin,
                 ),
             ),
             emit=emit,

@@ -159,6 +159,38 @@ def test_coverage_explores_four_services_before_following_up(tmp_path: Path) -> 
     assert result.calls[4].service == ORDERS and result.calls[4].signal is Signal.LOGS
 
 
+def test_agent_score_margin_changes_only_abstention(tmp_path: Path) -> None:
+    _bundle(tmp_path)
+    args = [
+        "agent",
+        str(tmp_path / "ob-agent"),
+        "--policy",
+        "adaptive",
+        "--queries",
+        "2",
+    ]
+    runner = CliRunner()
+    baseline = runner.invoke(app, [*args, "--evidence-dir", str(tmp_path / "baseline")])
+    thresholded = runner.invoke(
+        app,
+        [
+            *args,
+            "--evidence-dir",
+            str(tmp_path / "thresholded"),
+            "--min-score-margin",
+            "10000",
+        ],
+    )
+    assert baseline.exit_code == thresholded.exit_code == 0, thresholded.output
+    before, after = json.loads(baseline.stdout), json.loads(thresholded.stdout)
+    assert not before["abstained"] and after["abstained"]
+    assert after["min_score_margin"] == 10000
+    assert after["candidates"] == before["candidates"]
+    assert [c["evidence"] for c in before["calls"]] == [
+        c["evidence"] for c in after["calls"]
+    ]
+
+
 def test_agent_cli_defaults_to_fixed_and_persists_artifacts(tmp_path: Path) -> None:
     _bundle(tmp_path)
     evidence = tmp_path / "cli-evidence"

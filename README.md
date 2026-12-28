@@ -9,7 +9,7 @@ The [research report](https://github.com/twilightt1/siops/blob/v0.1.0a8/docs/res
 From a Python 3.11 or 3.12 virtual environment, install the release wheel with the telemetry tools.
 
 ```sh
-python -m pip install 'siops[lab] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a22/siops-0.1.0a22-py3-none-any.whl'
+python -m pip install 'siops[lab] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a23/siops-0.1.0a23-py3-none-any.whl'
 siops --version
 ```
 
@@ -19,7 +19,7 @@ Download the small sample generator for this release to try the CLI from any dir
 
 ```sh
 sample_dir=$(mktemp -d)
-curl -fsSL https://raw.githubusercontent.com/twilightt1/siops/v0.1.0a22/examples/make_sample_bundle.py \
+curl -fsSL https://raw.githubusercontent.com/twilightt1/siops/v0.1.0a23/examples/make_sample_bundle.py \
   -o "$sample_dir/make_sample_bundle.py"
 python "$sample_dir/make_sample_bundle.py" "$sample_dir/sample"
 siops inspect "$sample_dir/sample" --seed 4101
@@ -217,6 +217,27 @@ the trusted conclusion, abstention outcome, and prompt and completion tokens.
 
 See the [benchmark SDK notes](docs/developer-guide.md#benchmark-replay) for
 manifest fields and artifact layout.
+
+### Evaluate abstention
+
+Use an unthresholded deterministic agent arm from your validation data to
+inspect how score margin affects coverage and selective risk.
+
+```sh
+siops benchmark risk-coverage ./validation/predictions.json ./validation-labels.json \
+  --arm fixed --condition full > risk-coverage.json
+```
+
+The margin is the leading candidate's score minus the runner-up's score. A
+single candidate is compared with zero. The curve keeps equal margins
+together and preserves existing abstentions. At zero coverage, selective risk
+is undefined. The margin is in ranker score units.
+
+Choose a threshold on validation and pass it with `--threshold` to evaluate
+that operating point on a separate unthresholded ledger. Apply the same
+threshold in a deterministic agent arm with `min_score_margin` or pass
+`--min-score-margin` to `siops agent`, `siops triage` or `siops watch`.
+The report keeps rankings, citations, and all query outcomes for audit.
 
 ### Report paired uncertainty
 

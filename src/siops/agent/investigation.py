@@ -46,6 +46,14 @@ class SupportedCandidate(TelemetryModel):
     evidence: tuple[EvidenceRef, ...]
 
 
+def candidate_score_margin(candidates: Sequence[SupportedCandidate]) -> float:
+    # A nomination with no runner-up has a baseline score of zero.
+    if not candidates:
+        return 0.0
+    runner_up = candidates[1].score if len(candidates) > 1 else 0.0
+    return candidates[0].score - runner_up
+
+
 class InvestigationReport(TelemetryModel):
     policy: Policy
     stop_reason: StopReason
@@ -54,6 +62,7 @@ class InvestigationReport(TelemetryModel):
     calls: tuple[ToolCall, ...]
     model_tokens: int = 0
     explore_services: Annotated[int, Field(strict=True, ge=0)] = 0
+    min_score_margin: Annotated[float, Field(ge=0)] = 0.0
     reference: TimeWindow | None = None
     incident: TimeWindow | None = None
 
@@ -113,6 +122,7 @@ class Investigator:
         record_limit: int = 12_000,
         preserve_metric_attributes: bool = False,
         explore_services: int | None = None,
+        min_score_margin: float = 0.0,
     ) -> None:
         if record_limit < 1:
             raise ValueError("record limit must be positive")
@@ -120,6 +130,9 @@ class Investigator:
             raise ValueError("explore_services must be nonnegative")
         self.policy = policy
         self.explore_services = explore_services
+        if not isfinite(min_score_margin) or min_score_margin < 0:
+            raise ValueError("min_score_margin must be finite and nonnegative")
+        self.min_score_margin = min_score_margin
         self.record_limit = record_limit
         self._detector = RobustDetector(preserve_attributes=preserve_metric_attributes)
         self._raw_detector = RobustDetector()
@@ -199,6 +212,10 @@ class Investigator:
         abstained = not candidates or (
             len(candidates) > 1 and candidates[0].score == candidates[1].score
         )
+        if self.min_score_margin:
+            abstained = (
+                abstained or candidate_score_margin(candidates) < self.min_score_margin
+            )
         if abstained and reason is StopReason.EXHAUSTED:
             reason = StopReason.INSUFFICIENT
         return InvestigationReport(
@@ -208,6 +225,7 @@ class Investigator:
             candidates=candidates,
             calls=tools.calls,
             explore_services=exploration,
+            min_score_margin=self.min_score_margin,
             reference=reference,
             incident=incident,
         )

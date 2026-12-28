@@ -192,6 +192,7 @@ def _investigate(
             arm.policy,
             preserve_metric_attributes=arm.preserve_metric_attributes,
             explore_services=arm.explore_services,
+            min_score_margin=arm.min_score_margin,
         ).run(
             tools,
             inventory,

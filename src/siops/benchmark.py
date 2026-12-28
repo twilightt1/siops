@@ -1,6 +1,7 @@
 """Versioned benchmark inputs, prediction ledgers, and independent scoring."""
 
 from collections import Counter, defaultdict
+from collections.abc import Collection
 from itertools import combinations
 from random import Random
 from statistics import mean, median, quantiles
@@ -64,7 +65,14 @@ class AgentArm(TelemetryModel):
     priorities: tuple[ServiceSelection, ...] = ()
     preserve_metric_attributes: bool = False
     explore_services: Count | None = None
+    min_score_margin: Annotated[float, Field(ge=0)] = 0.0
     reasoner: BenchmarkReasoner | None = None
+
+    @model_validator(mode="after")
+    def _check_margin(self) -> Self:
+        if self.min_score_margin and self.reasoner is not None:
+            raise ValueError("min_score_margin requires a deterministic agent arm")
+        return self
 
 
 class SnapshotArm(TelemetryModel):
@@ -244,6 +252,7 @@ class PredictionLedger(TelemetryModel):
                 if (
                     not isinstance(row.report, InvestigationReport)
                     or row.report.policy != arm.policy
+                    or row.report.min_score_margin != arm.min_score_margin
                     or row.cost.queries > self.manifest.queries
                 ):
                     raise ValueError(f"invalid agent report for {key}")
@@ -282,6 +291,12 @@ class BenchmarkLabel(TelemetryModel):
 class BenchmarkLabels(TelemetryModel):
     schema_version: Literal["0.1"] = "0.1"
     cases: Annotated[tuple[BenchmarkLabel, ...], Field(min_length=1)]
+
+    def targets_for(self, cases: Collection[str]) -> dict[str, frozenset[ServiceId]]:
+        targets = {label.id: frozenset(label.services) for label in self.cases}
+        if len(targets) != len(self.cases) or set(targets) != set(cases):
+            raise ValueError("labels must contain exactly one entry per benchmark case")
+        return targets
 
 
 class BenchmarkGroup(TelemetryModel):
@@ -435,9 +450,7 @@ def score_benchmark(
     bootstrap_seed: int = 0,
 ) -> BenchmarkEvaluation:
     """Score immutable prediction rows without replay dependencies or telemetry."""
-    targets = {label.id: frozenset(label.services) for label in labels.cases}
-    if len(targets) != len(labels.cases) or set(targets) != set(ledger.bundles):
-        raise ValueError("labels must contain exactly one entry per benchmark case")
+    targets = labels.targets_for(ledger.bundles)
     group_ids = {}
     if groups is not None:
         group_ids = {case.id: case.group for case in groups.cases}

@@ -1,6 +1,7 @@
 """Run a bounded offline investigation with replayable evidence."""
 
 from enum import StrEnum
+from math import isfinite
 from pathlib import Path
 from typing import Annotated
 
@@ -59,8 +60,20 @@ def investigate_agent(
         int | None,
         typer.Option(min=0, help="Query distinct services before policy follow-ups."),
     ] = None,
+    min_score_margin: Annotated[
+        float, typer.Option(min=0, help="Abstain below this deterministic score gap.")
+    ] = 0.0,
 ) -> None:
     """Choose and audit telemetry queries, with optional local model reasoning."""
+    if not isfinite(min_score_margin):
+        raise typer.BadParameter(
+            "score margin must be finite", param_hint="--min-score-margin"
+        )
+    if min_score_margin and reasoner is not ReasonerChoice.DETERMINISTIC:
+        raise typer.BadParameter(
+            "score margin requires the deterministic reasoner",
+            param_hint="--min-score-margin",
+        )
     try:
         from siops.telemetry.replay import ReplayReader
     except ModuleNotFoundError as error:
@@ -110,6 +123,7 @@ def investigate_agent(
             policy,
             preserve_metric_attributes=preserve_metric_attributes,
             explore_services=explore_services,
+            min_score_margin=min_score_margin,
         ).run(
             tools,
             inventory.records,

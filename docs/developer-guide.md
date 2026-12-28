@@ -121,6 +121,20 @@ seeds produce different outcomes.
 ranked first. It is `null` at zero coverage. Selective risk is one minus
 selective accuracy wherever accuracy is defined.
 
+Use `risk_coverage` from `siops.benchmark_selective` or its CLI command on
+an unthresholded deterministic agent arm to evaluate score margins. By
+default it scores the operating point at zero and each distinct observed
+margin. For a separate evaluation set, pass the frozen validation threshold
+as `thresholds`. Answered rows stay eligible when their margin is greater
+than or equal to the threshold. Native abstentions stay abstained. Query
+cost covers the full replay, including any rejected rows. The report gives
+total cases and incident–seed rows separately.
+
+Set `min_score_margin` on `Investigator` or a deterministic `AgentArm` to
+apply the threshold after scoring. A positive threshold rejects low-margin
+nominations while preserving their raw rank and tool evidence. Model arms
+use their evidence-verified verdicts for abstention.
+
 Load `BenchmarkGroups` on the evaluator side and pass it as `groups` to
 `score_benchmark` for a paired raw Top-1 interval. The file needs one entry
 for every ledger case and at least two groups. Each bootstrap draw resamples

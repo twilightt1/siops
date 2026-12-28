@@ -20,6 +20,7 @@ from siops.benchmark_prepare import (
     prepare_rcaeval_benchmark,
 )
 from siops.benchmark_rcaeval import ExportRanking, export_rcaeval_predictions
+from siops.benchmark_selective import risk_coverage
 
 app = typer.Typer(help="Replay and score known-incident RCA benchmarks.")
 
@@ -139,6 +140,30 @@ def score(
             groups=assignments,
             bootstrap_resamples=bootstrap_resamples,
             bootstrap_seed=bootstrap_seed,
+        )
+    except (OSError, ValueError) as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from None
+    typer.echo(result.model_dump_json(indent=2))
+
+
+@app.command("risk-coverage")
+def score_risk_coverage(
+    predictions: Annotated[Path, typer.Argument(help="Ledger from benchmark predict.")],
+    labels: Annotated[Path, typer.Argument(help="Evaluator-only service labels.")],
+    arm: Annotated[str, typer.Option(help="Deterministic agent arm to score.")],
+    condition: Annotated[str, typer.Option(help="Replay condition to score.")],
+    threshold: Annotated[
+        list[float] | None,
+        typer.Option(help="Score margin to evaluate. Repeat to check several."),
+    ] = None,
+) -> None:
+    """Measure selective risk as the minimum score margin increases."""
+    try:
+        ledger = PredictionLedger.model_validate_json(predictions.read_bytes())
+        truth = BenchmarkLabels.model_validate_json(labels.read_bytes())
+        result = risk_coverage(
+            ledger, truth, arm=arm, condition=condition, thresholds=threshold or ()
         )
     except (OSError, ValueError) as error:
         typer.echo(str(error), err=True)
