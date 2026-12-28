@@ -12,6 +12,7 @@ from siops.agent.investigation import Investigator, Policy
 from siops.agent.priorities import resolve_priorities
 from siops.agent.tools import InvestigationTools
 from siops.telemetry import Availability
+from siops.telemetry.missing import MaskMode
 
 from ._log_options import AllLogsOption, LogContainsOption, resolve_log_contains
 from ._priorities import PriorityOption, parse_service_priorities
@@ -40,7 +41,16 @@ def investigate_agent(
         ),
     ] = None,
     mask_seed: Annotated[
-        int | None, typer.Option(help="Optional RFC-0001 30% mask seed.")
+        int | None, typer.Option(help="Optional seed for missing-telemetry replay.")
+    ] = None,
+    mask_percent: Annotated[
+        int | None,
+        typer.Option(
+            min=0, max=100, help="Target percentage with --mask-seed. Defaults to 30."
+        ),
+    ] = None,
+    mask_mode: Annotated[
+        MaskMode | None, typer.Option(help="Mask cells or cluster losses by service.")
     ] = None,
     reasoner: Annotated[ReasonerChoice, typer.Option()] = ReasonerChoice.DETERMINISTIC,
     model: Annotated[
@@ -68,6 +78,8 @@ def investigate_agent(
     all_logs: AllLogsOption = False,
 ) -> None:
     """Choose and audit telemetry queries, with optional local model reasoning."""
+    if mask_seed is None and (mask_percent is not None or mask_mode is not None):
+        raise typer.BadParameter("--mask-percent and --mask-mode require --mask-seed")
     selected_log_contains = resolve_log_contains(log_contains, all_logs)
     if not isfinite(min_score_margin):
         raise typer.BadParameter(
@@ -110,7 +122,11 @@ def investigate_agent(
             str(error), param_hint="--prioritize-service"
         ) from error
     if mask_seed is not None:
-        reader = reader.with_missing_telemetry(seed=mask_seed)
+        reader = reader.with_missing_telemetry(
+            seed=mask_seed,
+            percent=30 if mask_percent is None else mask_percent,
+            mode=mask_mode or MaskMode.CELLS,
+        )
 
     store = EvidenceStore(evidence_dir)
     tools = InvestigationTools(

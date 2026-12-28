@@ -1,4 +1,5 @@
 import os
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -17,7 +18,7 @@ from siops.telemetry import (
     TraceQuery,
 )
 from siops.telemetry.bundle import write_incident_bundle
-from siops.telemetry.missing import sample_missing_cells
+from siops.telemetry.missing import MaskMode, sample_missing_cells
 from siops.telemetry.replay import ReplayReader
 
 START = datetime(2027, 1, 4, 10, tzinfo=UTC)
@@ -41,6 +42,34 @@ def test_mask_is_seeded_per_incident_and_independent_of_inventory_order() -> Non
     )
     assert sample([FIRST, SECOND], seed=4105) == ((SECOND, Signal.METRICS),)
     assert sample([FIRST, SECOND], incident_id="ob-other") != sample([FIRST, SECOND])
+
+
+def test_clustered_mask_preserves_cell_budget_and_concentrates_outages() -> None:
+    services = [FIRST, SECOND, ServiceId(name="payments"), ServiceId(name="shipping")]
+    for percent in (0, 10, 30, 40, 50, 99, 100):
+        for seed in SEEDS:
+            cells = sample_missing_cells(
+                services, incident_id="ob-mask", seed=seed, percent=percent
+            )
+            clustered = sample_missing_cells(
+                services,
+                incident_id="ob-mask",
+                seed=seed,
+                percent=percent,
+                mode=MaskMode.SERVICE_CLUSTERED,
+            )
+            assert len(set(clustered)) == len(cells) == percent * 12 // 100
+            assert clustered == sample_missing_cells(
+                [*reversed(services), FIRST],
+                incident_id="ob-mask",
+                seed=seed,
+                percent=percent,
+                mode=MaskMode.SERVICE_CLUSTERED,
+            )
+            full, remainder = divmod(len(cells), len(Signal))
+            assert sorted(Counter(service for service, _ in clustered).values()) == (
+                ([remainder] if remainder else []) + [len(Signal)] * full
+            )
 
 
 @pytest.mark.parametrize("percent", [-1, 101, True])
@@ -128,6 +157,28 @@ def test_replay_masks_before_query_limits_and_preserves_bundle_and_cutoff(
     zero = variant.with_missing_telemetry(seed=4104, percent=0)
     assert zero.query_metrics(MetricQuery(window=WINDOW)) == original.query_metrics(
         MetricQuery(window=WINDOW)
+    )
+    clustered = original.with_missing_telemetry(
+        seed=4104, percent=50, mode=MaskMode.SERVICE_CLUSTERED
+    )
+    hidden, *_ = sample_missing_cells(
+        (FIRST, SECOND),
+        incident_id="ob-mask",
+        seed=4104,
+        percent=50,
+        mode=MaskMode.SERVICE_CLUSTERED,
+    )
+    assert clustered.get_services() == original.get_services()
+    assert clustered.query_metrics(MetricQuery(window=WINDOW)).records == tuple(
+        point for point in points if point.service != hidden[0]
+    )
+    assert (
+        clustered.query_metrics(MetricQuery(window=WINDOW, service=hidden[0])).status
+        is Availability.UNAVAILABLE
+    )
+    assert (
+        clustered.search_logs(LogQuery(window=WINDOW, service=hidden[0])).status
+        is Availability.UNAVAILABLE
     )
     assert {p.name: p.read_bytes() for p in bundle.iterdir()} == saved
 

@@ -85,6 +85,17 @@ uv run --extra lab siops inspect ./incident-0042 --seed 4101
 
 The JSON shows the observation window, service inventory, stored row counts and the seed mask totals. `--mask-percent` overrides the default of 30. Skip `--seed` for baseline metadata. Keep ground truth in the separate evaluator index.
 
+Select `--mask-mode service-clustered` to concentrate the same number of
+masked cells on whole services. If the cell count leaves a remainder, the
+remaining one or two cells come from one other service. The inspector reports
+the mask mode and the number of fully masked services. Pass
+`--mask-seed 4101 --mask-mode service-clustered` to `siops agent`, or set
+`"mask_mode": "service-clustered"` on a benchmark condition. In the Python SDK,
+import `MaskMode` from `siops.telemetry.missing` and pass
+`mode=MaskMode.SERVICE_CLUSTERED` to `with_missing_telemetry`.
+The count covers planned service–modality cells, including cells whose source
+data was already unavailable.
+
 ## Run offline RCA
 
 ```sh

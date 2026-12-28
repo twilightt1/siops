@@ -266,7 +266,9 @@ def predict_benchmark(
                     replay = source
                     if condition.mask_percent:
                         replay = replay.with_missing_telemetry(
-                            seed=seed, percent=condition.mask_percent
+                            seed=seed,
+                            percent=condition.mask_percent,
+                            mode=condition.mask_mode,
                         )
                     if condition.drop:
                         replay = replay.with_dropped_signals(condition.drop)

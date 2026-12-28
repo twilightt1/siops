@@ -20,6 +20,7 @@ from siops.agent.priorities import ServiceSelection
 from siops.agent.reasoning import OllamaModelIdentity, ReasonedConclusion, ReasoningMode
 from siops.rca.engine import DetectorChoice, Investigation, RankerChoice
 from siops.telemetry import Availability, ServiceId, Signal
+from siops.telemetry.missing import MaskMode
 from siops.telemetry.models import NonEmptyText, TelemetryModel, UtcTimestamp
 from siops.telemetry.reader import LogSubstring
 
@@ -40,6 +41,7 @@ class ReplayCondition(TelemetryModel):
     seeds: Annotated[tuple[int, ...], Field(min_length=1)] = (0,)
     drop: tuple[Signal, ...] = ()
     queries: Count | None = None
+    mask_mode: MaskMode = MaskMode.CELLS
 
     def query_budget(self, default: int) -> int:
         return default if self.queries is None else self.queries
@@ -51,6 +53,8 @@ class ReplayCondition(TelemetryModel):
         values: dict[str, object] = handler(self)
         if self.queries is None:
             values.pop("queries", None)
+        if self.mask_mode is MaskMode.CELLS:
+            values.pop("mask_mode", None)
         return values
 
     @model_validator(mode="after")

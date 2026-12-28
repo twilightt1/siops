@@ -202,6 +202,7 @@ def _condition_metadata(condition: ReplayCondition, default_queries: int) -> str
     return (
         '<dl class="meta">'
         + _definition("Requested mask", f"{condition.mask_percent}%")
+        + _definition("Mask mode", condition.mask_mode.value)
         + _definition("Seeds", seeds)
         + _definition("Dropped modalities", dropped)
         + _definition(

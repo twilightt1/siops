@@ -14,6 +14,7 @@ from siops.benchmark_replay import predict_benchmark
 from siops.cli import app
 from siops.telemetry import Incident, MetricPoint, ServiceId, Signal
 from siops.telemetry.bundle import write_incident_bundle
+from siops.telemetry.missing import MaskMode, sample_missing_cells
 
 
 @pytest.fixture
@@ -138,7 +139,7 @@ def test_replay_then_score_uses_separate_inputs_and_keeps_pairs(
 def test_query_budget_overrides_preserve_mask_and_enforce_caps(
     tmp_path: Path, benchmark_bundles: Path
 ) -> None:
-    mask = {"mask_percent": 50, "seeds": [11, 22]}
+    mask = {"mask_percent": 50, "seeds": [11, 22], "mask_mode": "service-clustered"}
     manifest = {
         "cases": [{"id": "case-001"}],
         "conditions": [
@@ -172,6 +173,20 @@ def test_query_budget_overrides_preserve_mask_and_enforce_caps(
         (inherited,) = by_key["inherited", seed, "fixed"]["report"]["calls"]
         wide = by_key["wide", seed, "fixed"]["report"]["calls"]
         assert len(wide) == 2
+        identities = [ServiceId.model_validate(call["service"]) for call in wide]
+        masked = set(
+            sample_missing_cells(
+                identities,
+                incident_id="case-001",
+                seed=seed,
+                percent=50,
+                mode=MaskMode.SERVICE_CLUSTERED,
+            )
+        )
+        for call, service in zip(wide, identities, strict=True):
+            assert call["status"] == (
+                "unavailable" if (service, Signal.METRICS) in masked else "ok"
+            )
         for field in ("signal", "service", "window", "status", "evidence"):
             assert wide[0][field] == inherited[field]
         zero = by_key["zero", seed, "fixed"]
@@ -195,6 +210,7 @@ def test_query_budget_overrides_preserve_mask_and_enforce_caps(
     result = runner.invoke(app, ["benchmark", "report", str(scores), str(report)])
     assert result.exit_code == 0, result.output
     html = report.read_text()
+    assert "<dt>Mask mode</dt><dd>service-clustered</dd>" in html
     for budget in (0, 1, 2):
         assert f"<dt>Agent query budget</dt><dd>{budget}</dd>" in html
 

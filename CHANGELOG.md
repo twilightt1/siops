@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0a29
+
+- Added seeded service-clustered telemetry masks with the same cell-count rule as the existing per-cell masks. Configure them through replay, benchmark manifests, `inspect`, or `agent`.
+
 ## 0.1.0a28
 
 - Added per-condition agent query budgets for replaying multiple budgets against the same incidents and masks. Benchmark scoring validates each cap and HTML reports show the configured and actual query counts.

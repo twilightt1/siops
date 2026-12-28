@@ -10,6 +10,7 @@ from typer.testing import CliRunner
 from siops.cli import app
 from siops.telemetry import Incident, LogRecord, ServiceId, Signal
 from siops.telemetry.bundle import write_incident_bundle
+from siops.telemetry.missing import MaskMode, sample_missing_cells
 
 START = datetime(2027, 1, 4, 10, tzinfo=UTC)
 END = START + timedelta(minutes=20)
@@ -106,6 +107,50 @@ def test_mask_percent_requires_seed_and_accepts_zero(bundle: Path) -> None:
     )
     assert result.exit_code == 0
     assert json.loads(result.stdout)["mask"]["masked_cells"] == 0
+
+
+def test_clustered_mask_is_shared_by_inspect_and_agent(bundle: Path) -> None:
+    runner = CliRunner()
+    options = ["--mask-percent", "50", "--mask-mode", "service-clustered"]
+    seed = 4101
+    missing = set(
+        sample_missing_cells(
+            INVENTORY,
+            incident_id="ob-test",
+            seed=seed,
+            percent=50,
+            mode=MaskMode.SERVICE_CLUSTERED,
+        )
+    )
+    inspection = runner.invoke(
+        app, ["inspect", str(bundle), "--seed", str(seed), *options]
+    )
+    assert inspection.exit_code == 0, inspection.output
+    meta = json.loads(inspection.stdout)["mask"]
+    assert meta["mode"] == "service-clustered"
+    assert meta["masked_cells"] == 3 and meta["fully_masked_services"] == 1
+    assert meta["masked_by_modality"] == {signal.value: 1 for signal in Signal}
+    assert "EVALUATOR-ONLY" not in inspection.stdout
+    result = runner.invoke(
+        app,
+        [
+            "agent",
+            str(bundle),
+            "--evidence-dir",
+            str(bundle.parent / "evidence"),
+            "--mask-seed",
+            str(seed),
+            "--queries",
+            "4",
+            *options,
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    calls = json.loads(result.stdout)["calls"]
+    assert len(calls) == 4
+    for call in calls:
+        cell = ServiceId.model_validate(call["service"]), Signal(call["signal"])
+        assert (call["status"] == "unavailable") == (cell in missing)
 
 
 def test_inspect_real_re2_ob_does_not_expose_evaluator_fields() -> None:

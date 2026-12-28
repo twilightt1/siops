@@ -7,7 +7,7 @@ from pathlib import Path
 
 import duckdb
 
-from .missing import sample_missing_cells
+from .missing import MaskMode, sample_missing_cells
 from .models import (
     Incident,
     LogRecord,
@@ -51,7 +51,9 @@ class ReplayReader:
             directory, Incident.model_validate_json(manifest.read_bytes()), as_of=as_of
         )
 
-    def with_missing_telemetry(self, *, seed: int, percent: int = 30) -> "ReplayReader":
+    def with_missing_telemetry(
+        self, *, seed: int, percent: int = 30, mode: MaskMode = MaskMode.CELLS
+    ) -> "ReplayReader":
         """Create an independent variant using the same bundle and cutoff.
 
         An explicit request for a masked service and modality is unavailable.
@@ -66,6 +68,7 @@ class ReplayReader:
             incident_id=self.incident.incident_id,
             seed=seed,
             percent=percent,
+            mode=mode,
         )
         variant = ReplayReader(self._directory, self.incident, as_of=self._end)
         variant._dropped = self._dropped

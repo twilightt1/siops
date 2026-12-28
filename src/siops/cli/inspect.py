@@ -8,7 +8,7 @@ from typing import Annotated
 import typer
 
 from siops.telemetry import Availability, Signal
-from siops.telemetry.missing import sample_missing_cells
+from siops.telemetry.missing import MaskMode, sample_missing_cells
 
 
 def inspect_bundle(
@@ -22,10 +22,15 @@ def inspect_bundle(
             min=0, max=100, help="Target percentage with --seed. Defaults to 30."
         ),
     ] = None,
+    mask_mode: Annotated[
+        MaskMode | None, typer.Option(help="Mask cells or cluster losses by service.")
+    ] = None,
 ) -> None:
     """Print the public observation window, services and telemetry summary as JSON."""
     if mask_percent is not None and seed is None:
         raise typer.BadParameter("--mask-percent requires --seed")
+    if mask_mode is not None and seed is None:
+        raise typer.BadParameter("--mask-mode requires --seed")
 
     try:
         import pyarrow.parquet as pq  # type: ignore[import-untyped]
@@ -52,16 +57,23 @@ def inspect_bundle(
             typer.echo("Service inventory is unavailable for masking.", err=True)
             raise typer.Exit(code=1)
         percent = 30 if mask_percent is None else mask_percent
+        mode = mask_mode or MaskMode.CELLS
         cells = sample_missing_cells(
             inventory.records,
             incident_id=reader.incident.incident_id,
             seed=seed,
             percent=percent,
+            mode=mode,
         )
         by_signal = Counter(signal for _, signal in cells)
+        by_service = Counter(service for service, _ in cells)
         mask = {
             "seed": seed,
             "target_percent": percent,
+            "mode": mode.value,
+            "fully_masked_services": sum(
+                count == len(Signal) for count in by_service.values()
+            ),
             "total_cells": len(set(inventory.records)) * len(Signal),
             "masked_cells": len(cells),
             "masked_by_modality": {

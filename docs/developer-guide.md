@@ -95,8 +95,12 @@ bounds. Replay uses the bundle's event timestamps, including span start for
 traces.
 
 Each condition can combine `mask_percent` and `seeds` with a `drop` list of
-whole signals such as `["logs", "traces"]`. Each arm sees the same mask for a
-given case, condition and seed. Conditions can also override the global
+whole signals such as `["logs", "traces"]`. Set `mask_mode` to
+`"service-clustered"` to concentrate the same number of masked cells on whole
+services, with any partial remainder on one other service. The default
+`"cells"` preserves the existing service–modality mask. Both samplers use
+only the public incident ID, service inventory and seed. Each arm sees the
+same mask for a given case, condition and seed. Conditions can also override the global
 `queries` budget for agent arms, including a budget of zero. Use identical
 mask settings, seeds and windows across conditions to evaluate a budget sweep.
 Snapshot arms read the available snapshot under every condition.
