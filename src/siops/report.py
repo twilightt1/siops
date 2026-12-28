@@ -1,34 +1,15 @@
 """Render a portable incident report from public triage artifacts."""
 
-from collections.abc import Sequence
 from datetime import datetime
 from html import escape
 from pathlib import Path
 
+from siops._html_report import table, write_report
 from siops.rca.rankers import build_dependencies
 from siops.telemetry import Availability, ServiceId, TimeWindow, TraceQuery
 from siops.telemetry.replay import ReplayReader
 from siops.triage import TriageEntry
 from siops.verification import check_call_artifact, evidence_store, read_triage_run
-
-_STYLE = """
-:root{color-scheme:light;--ink:#15313b;--muted:#4d626b;--line:#d8e3e7;--accent:#085d54}
-*{box-sizing:border-box}body{margin:0;background:#edf4f4;color:var(--ink);
-font:16px/1.55 system-ui,sans-serif}main{max-width:1152px;margin:auto;padding:48px 24px}
-header{border-bottom:1px solid var(--line);padding-bottom:22px;margin-bottom:28px}
-h1,h2,h3,p,ol{margin:0}h1{font-size:clamp(2rem,7vw,3.2rem);line-height:1.1}
-h2{font-size:1.45rem}.subtitle,.hint,small,time{color:var(--muted)}.subtitle{margin-top:10px}
-nav{display:flex;flex-wrap:wrap;gap:8px 18px;margin-bottom:18px}a{color:var(--accent)}
-section{background:white;border:1px solid var(--line);border-radius:16px;padding:24px;margin:0 0 24px}
-.meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin:18px 0 22px}
-dt{font-size:.8rem;color:var(--muted)}dd{margin:0}details{border-top:1px solid var(--line);padding:14px 0}
-summary{cursor:pointer;font-weight:650}table{width:100%;border-collapse:collapse;font-size:.92rem}
-th,td{text-align:left;padding:8px 9px;border-bottom:1px solid var(--line);vertical-align:top}
-.scroll{overflow:auto}code{overflow-wrap:anywhere}.rankings{margin:14px 0 4px}
-.message{padding:12px 15px;background:#e9f4f1;border-left:3px solid var(--accent)}
-.hint{margin:6px 0}.empty{padding:18px;background:white;border:1px solid var(--line);border-radius:12px}
-@media(max-width:600px){main{padding:24px 12px}section{padding:17px}.meta{grid-template-columns:1fr}}
-"""
 
 
 def _service(service: ServiceId) -> str:
@@ -46,14 +27,6 @@ def _stamp(value: datetime) -> str:
         f'<time datetime="{value.isoformat()}">'
         f"{value.date()}<br>{value:%H:%M:%S}.{value.microsecond // 1_000:03d} UTC</time>"
     )
-
-
-def _table(headers: tuple[str, ...], rows: Sequence[tuple[str, ...]]) -> str:
-    titles = "".join(f'<th scope="col">{escape(header)}</th>' for header in headers)
-    body = "".join(
-        "<tr>" + "".join(f"<td>{value}</td>" for value in row) + "</tr>" for row in rows
-    )
-    return f'<div class="scroll"><table><thead><tr>{titles}</tr></thead><tbody>{body}</tbody></table></div>'
 
 
 def _topology(case: Path, entry: TriageEntry) -> str:
@@ -78,7 +51,7 @@ def _topology(case: Path, entry: TriageEntry) -> str:
     if traces.truncated:
         counts += " Span limit reached."
     topology = (
-        _table(
+        table(
             ("Caller", "Callee", "Calls"),
             [
                 (_service(edge.caller), _service(edge.callee), str(edge.calls))
@@ -143,12 +116,12 @@ def _investigation(case: Path, entry: TriageEntry) -> str:
             (_service(candidate.service), f"{candidate.score:.3f}", ", ".join(links))
         )
     ranking = (
-        _table(("Candidate", "Score", "Evidence"), rankings)
+        table(("Candidate", "Score", "Evidence"), rankings)
         if rankings
         else '<p class="hint">No ranked candidates.</p>'
     )
     outcome = "Abstained" if report.abstained else "Ranked"
-    query_table = _table(("Query", "Service", "Signal", "Status", "Artifact"), audit)
+    query_table = table(("Query", "Service", "Signal", "Status", "Artifact"), audit)
     return (
         f'<p class="message">{outcome} · {escape(report.policy.value)} · {len(audit)} queries</p>'
         f'<div class="rankings">{ranking}</div>'
@@ -182,16 +155,11 @@ def render_triage_report(run_dir: Path, destination: Path) -> Path:
     count = len(sections)
     navigation = f'<nav aria-label="Alerts">{"".join(nav)}</nav>' if nav else ""
     content = "".join(sections) or '<p class="empty">No alerts detected.</p>'
-    with destination.open("x", encoding="utf-8") as output:
-        output.write(
-            '<!doctype html><html lang="en"><meta charset="utf-8">'
-            '<meta name="viewport" content="width=device-width,initial-scale=1">'
-            "<title>SIOps incident report</title>"
-            '<meta http-equiv="Content-Security-Policy" '
-            "content=\"default-src 'none'; style-src 'unsafe-inline'\">"
-            f"<style>{_STYLE}</style><main><header><h1>Incident report</h1>"
-            f'<p class="subtitle">{count} {"alert" if count == 1 else "alerts"} · '
-            f"{run.failures} consecutive failures to open · {run.recoveries} responses to close</p>"
-            f"</header>{navigation}{content}</main></html>\n"
-        )
-    return destination
+    return write_report(
+        destination,
+        "SIOps incident report",
+        "<header><h1>Incident report</h1>"
+        f'<p class="subtitle">{count} {"alert" if count == 1 else "alerts"} · '
+        f"{run.failures} consecutive failures to open · {run.recoveries} responses to close</p>"
+        f"</header>{navigation}{content}",
+    )

@@ -124,6 +124,24 @@ def test_score_reports_selective_accuracy_and_resamples_groups(tmp_path: Path) -
     }
     assert "private-a" not in scored.stdout and "private-b" not in scored.stdout
 
+    scores = tmp_path / "scores.json"
+    page = tmp_path / "report.html"
+    scores.write_text(scored.stdout)
+    rendered = runner.invoke(app, ["benchmark", "report", str(scores), str(page)])
+    assert rendered.exit_code == 0, rendered.output
+    html = page.read_text()
+    assert '<section id="condition-mask">' in html
+    assert "95% interval" in html and "2 groups" in html
+    assert "[-50.0, +100.0] pp" in html
+    assert "private-a" not in html and "private-b" not in html
+    assert "inventory" not in html
+    assert "Content-Security-Policy" in html
+    assert (
+        runner.invoke(app, ["benchmark", "report", str(scores), str(page)]).exit_code
+        == 1
+    )
+    assert page.read_text() == html
+
     assignments.write_text(json.dumps({"cases": entries[::-1]}))
     assert runner.invoke(app, args).stdout == scored.stdout
     no_groups = runner.invoke(app, base)

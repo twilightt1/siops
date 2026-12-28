@@ -9,7 +9,7 @@ The [research report](https://github.com/twilightt1/siops/blob/v0.1.0a8/docs/res
 From a Python 3.11 or 3.12 virtual environment, install the release wheel with the telemetry tools.
 
 ```sh
-python -m pip install 'siops[lab] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a23/siops-0.1.0a23-py3-none-any.whl'
+python -m pip install 'siops[lab] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a24/siops-0.1.0a24-py3-none-any.whl'
 siops --version
 ```
 
@@ -19,7 +19,7 @@ Download the small sample generator for this release to try the CLI from any dir
 
 ```sh
 sample_dir=$(mktemp -d)
-curl -fsSL https://raw.githubusercontent.com/twilightt1/siops/v0.1.0a23/examples/make_sample_bundle.py \
+curl -fsSL https://raw.githubusercontent.com/twilightt1/siops/v0.1.0a24/examples/make_sample_bundle.py \
   -o "$sample_dir/make_sample_bundle.py"
 python "$sample_dir/make_sample_bundle.py" "$sample_dir/sample"
 siops inspect "$sample_dir/sample" --seed 4101
@@ -217,6 +217,18 @@ the trusted conclusion, abstention outcome, and prompt and completion tokens.
 
 See the [benchmark SDK notes](docs/developer-guide.md#benchmark-replay) for
 manifest fields and artifact layout.
+
+### View benchmark results offline
+
+```sh
+siops benchmark report ./scores.json ./benchmark.html
+```
+
+Open the generated file in a browser to compare quality and coverage by replay
+condition. Expand the cost and paired change tables for query totals, local
+model token counts, and outcomes. Score files from current versions also
+record the applied replay settings and local model digests. The HTML command
+reads only the aggregate scores and runs with the base wheel.
 
 ### Evaluate abstention
 

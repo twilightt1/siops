@@ -8,6 +8,7 @@ from pydantic import ValidationError
 
 from siops.agent.reasoning import ModelCallError, ModelIdentityError
 from siops.benchmark import (
+    BenchmarkEvaluation,
     BenchmarkGroups,
     BenchmarkLabels,
     BenchmarkManifest,
@@ -20,6 +21,7 @@ from siops.benchmark_prepare import (
     prepare_rcaeval_benchmark,
 )
 from siops.benchmark_rcaeval import ExportRanking, export_rcaeval_predictions
+from siops.benchmark_report import render_benchmark_report
 from siops.benchmark_selective import risk_coverage
 
 app = typer.Typer(help="Replay and score known-incident RCA benchmarks.")
@@ -145,6 +147,21 @@ def score(
         typer.echo(str(error), err=True)
         raise typer.Exit(1) from None
     typer.echo(result.model_dump_json(indent=2))
+
+
+@app.command("report")
+def report_benchmark(
+    scores: Annotated[Path, typer.Argument(help="JSON output from benchmark score.")],
+    output: Annotated[Path, typer.Argument(help="Path to a new HTML report.")],
+) -> None:
+    """Render quality, query cost and paired changes in a portable HTML report."""
+    try:
+        evaluation = BenchmarkEvaluation.model_validate_json(scores.read_bytes())
+        render_benchmark_report(evaluation, output)
+    except (OSError, ValueError) as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from None
+    typer.echo(output)
 
 
 @app.command("risk-coverage")

@@ -107,6 +107,11 @@ def test_replay_then_score_uses_separate_inputs_and_keeps_pairs(
     scored = runner.invoke(app, score_args)
     assert scored.exit_code == 0, scored.output
     summary = json.loads(scored.stdout)
+    assert summary["run"]["cases"] == 1 and summary["run"]["queries"] == 1
+    assert [condition["name"] for condition in summary["run"]["conditions"]] == [
+        "full",
+        "hidden",
+    ]
     fixed, prioritized, snapshot, hidden_fixed, *_ = summary["summaries"]
     assert fixed["top1"] == 0 and prioritized["top1"] == snapshot["top1"] == 1
     assert fixed["queries"] == 1 and snapshot["queries"] == 5

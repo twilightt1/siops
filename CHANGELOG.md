@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0a24
+
+- Added standalone HTML benchmark reports for ranking quality, query costs, local model usage, and paired outcomes. New score files carry the replay settings and pinned model identities needed to interpret the report.
+
 ## 0.1.0a23
 
 - Added offline risk–coverage scoring for deterministic agent predictions and an optional minimum score margin for abstention in the SDK, CLI, and benchmark replay. The filter keeps the query history, ranking, and evidence.

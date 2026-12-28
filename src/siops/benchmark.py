@@ -355,10 +355,21 @@ class PairedComparison(TelemetryModel):
     top1_interval_95: GroupedTop1Interval | None = None
 
 
+class BenchmarkRunInfo(TelemetryModel):
+    siops_version: str
+    cases: Count
+    window_seconds: Count
+    queries: Count
+    timeout_seconds: float
+    conditions: tuple[ReplayCondition, ...]
+    models: dict[Identifier, OllamaModelIdentity]
+
+
 class BenchmarkEvaluation(TelemetryModel):
     schema_version: Literal["0.1", "0.2"] = "0.2"
     summaries: tuple[BenchmarkSummary, ...]
     comparisons: tuple[PairedComparison, ...]
+    run: BenchmarkRunInfo | None = None
 
 
 def _summarize(
@@ -518,5 +529,15 @@ def score_benchmark(
                 )
             )
     return BenchmarkEvaluation(
-        summaries=tuple(summaries), comparisons=tuple(comparisons)
+        summaries=tuple(summaries),
+        comparisons=tuple(comparisons),
+        run=BenchmarkRunInfo(
+            siops_version=ledger.siops_version,
+            cases=len(ledger.manifest.cases),
+            window_seconds=ledger.manifest.window_seconds,
+            queries=ledger.manifest.queries,
+            timeout_seconds=ledger.manifest.timeout_seconds,
+            conditions=ledger.manifest.conditions,
+            models=ledger.local_models,
+        ),
     )

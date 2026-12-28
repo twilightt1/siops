@@ -110,6 +110,12 @@ Read cost excludes the shared inventory and records telemetry read even if
 the agent's deadline elapses before using the result. Include the environment
 and dependencies separately when comparing replay time.
 
+Use `render_benchmark_report` from `siops.benchmark_report` to render a
+`BenchmarkEvaluation` as a standalone HTML file. New evaluations record
+run settings and local model identities in `run`. Reports also accept older
+score files without that metadata. They show aggregate metrics and counts
+without loading the prediction ledger, telemetry, or evaluator labels.
+
 The scorer requires one label entry per case. `services` lists accepted full
 service identities, including namespace and environment where present.
 Reciprocal rank uses the highest-ranked accepted identity and assigns zero
