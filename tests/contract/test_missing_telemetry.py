@@ -114,6 +114,17 @@ def test_replay_masks_before_query_limits_and_preserves_bundle_and_cutoff(
         is Availability.UNAVAILABLE
     )
     assert invisible.get_services() == original.get_services()
+    dropped = variant.with_dropped_signals([Signal.LOGS]).with_missing_telemetry(
+        seed=4104
+    )
+    assert (
+        dropped.search_logs(LogQuery(window=WINDOW)).status is Availability.UNAVAILABLE
+    )
+    assert (
+        dropped.query_metrics(MetricQuery(window=WINDOW, service=FIRST)).status
+        is Availability.UNAVAILABLE
+    )
+    assert dropped.get_services() == original.get_services()
     zero = variant.with_missing_telemetry(seed=4104, percent=0)
     assert zero.query_metrics(MetricQuery(window=WINDOW)) == original.query_metrics(
         MetricQuery(window=WINDOW)

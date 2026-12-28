@@ -1,6 +1,7 @@
 """Query a local incident bundle through DuckDB."""
 
 import json
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -28,6 +29,7 @@ class ReplayReader:
         self._directory = directory.resolve()
         self.incident = incident
         self._masked: dict[Signal, tuple[ServiceId, ...]] = {}
+        self._dropped: frozenset[Signal] = frozenset()
         self._service_count = 0
         if as_of is not None and as_of.utcoffset() is None:
             raise ValueError("as_of must be timezone-aware")
@@ -66,6 +68,7 @@ class ReplayReader:
             percent=percent,
         )
         variant = ReplayReader(self._directory, self.incident, as_of=self._end)
+        variant._dropped = self._dropped
         variant._service_count = len(set(inventory.records))
         variant._masked = {
             signal: tuple(
@@ -73,6 +76,14 @@ class ReplayReader:
             )
             for signal in Signal
         }
+        return variant
+
+    def with_dropped_signals(self, signals: Iterable[Signal]) -> "ReplayReader":
+        """Disable whole modalities while preserving the inventory and cutoff."""
+        variant = ReplayReader(self._directory, self.incident, as_of=self._end)
+        variant._dropped = self._dropped.union(signals)
+        variant._masked = self._masked.copy()
+        variant._service_count = self._service_count
         return variant
 
     def query_metrics(self, request: MetricQuery) -> QueryResult[MetricPoint]:
@@ -130,6 +141,7 @@ class ReplayReader:
         masked = self._masked.get(signal, ())
         if (
             signal not in self.incident.available_signals
+            or signal in self._dropped
             or service in masked
             or (service is None and masked and len(masked) == self._service_count)
             or path.is_symlink()

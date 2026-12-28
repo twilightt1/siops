@@ -1,0 +1,431 @@
+{
+  "version": "1",
+  "suite": "RCAEval RE2-OnlineBoutique",
+  "cases": [
+    {
+      "id": "ob-001",
+      "split": "validation"
+    },
+    {
+      "id": "ob-002",
+      "split": "train"
+    },
+    {
+      "id": "ob-003",
+      "split": "validation"
+    },
+    {
+      "id": "ob-004",
+      "split": "train"
+    },
+    {
+      "id": "ob-005",
+      "split": "train"
+    },
+    {
+      "id": "ob-006",
+      "split": "train"
+    },
+    {
+      "id": "ob-007",
+      "split": "train"
+    },
+    {
+      "id": "ob-008",
+      "split": "validation"
+    },
+    {
+      "id": "ob-009",
+      "split": "test"
+    },
+    {
+      "id": "ob-010",
+      "split": "train"
+    },
+    {
+      "id": "ob-011",
+      "split": "train"
+    },
+    {
+      "id": "ob-012",
+      "split": "validation"
+    },
+    {
+      "id": "ob-013",
+      "split": "train"
+    },
+    {
+      "id": "ob-014",
+      "split": "validation"
+    },
+    {
+      "id": "ob-015",
+      "split": "train"
+    },
+    {
+      "id": "ob-016",
+      "split": "train"
+    },
+    {
+      "id": "ob-017",
+      "split": "train"
+    },
+    {
+      "id": "ob-018",
+      "split": "validation"
+    },
+    {
+      "id": "ob-019",
+      "split": "train"
+    },
+    {
+      "id": "ob-020",
+      "split": "train"
+    },
+    {
+      "id": "ob-021",
+      "split": "train"
+    },
+    {
+      "id": "ob-022",
+      "split": "test"
+    },
+    {
+      "id": "ob-023",
+      "split": "test"
+    },
+    {
+      "id": "ob-024",
+      "split": "train"
+    },
+    {
+      "id": "ob-025",
+      "split": "train"
+    },
+    {
+      "id": "ob-026",
+      "split": "train"
+    },
+    {
+      "id": "ob-027",
+      "split": "test"
+    },
+    {
+      "id": "ob-028",
+      "split": "test"
+    },
+    {
+      "id": "ob-029",
+      "split": "train"
+    },
+    {
+      "id": "ob-030",
+      "split": "test"
+    },
+    {
+      "id": "ob-031",
+      "split": "train"
+    },
+    {
+      "id": "ob-032",
+      "split": "train"
+    },
+    {
+      "id": "ob-033",
+      "split": "train"
+    },
+    {
+      "id": "ob-034",
+      "split": "train"
+    },
+    {
+      "id": "ob-035",
+      "split": "train"
+    },
+    {
+      "id": "ob-036",
+      "split": "train"
+    },
+    {
+      "id": "ob-037",
+      "split": "test"
+    },
+    {
+      "id": "ob-038",
+      "split": "train"
+    },
+    {
+      "id": "ob-039",
+      "split": "test"
+    },
+    {
+      "id": "ob-040",
+      "split": "validation"
+    },
+    {
+      "id": "ob-041",
+      "split": "train"
+    },
+    {
+      "id": "ob-042",
+      "split": "test"
+    },
+    {
+      "id": "ob-043",
+      "split": "validation"
+    },
+    {
+      "id": "ob-044",
+      "split": "validation"
+    },
+    {
+      "id": "ob-045",
+      "split": "test"
+    },
+    {
+      "id": "ob-046",
+      "split": "train"
+    },
+    {
+      "id": "ob-047",
+      "split": "train"
+    },
+    {
+      "id": "ob-048",
+      "split": "validation"
+    },
+    {
+      "id": "ob-049",
+      "split": "train"
+    },
+    {
+      "id": "ob-050",
+      "split": "train"
+    },
+    {
+      "id": "ob-051",
+      "split": "train"
+    },
+    {
+      "id": "ob-052",
+      "split": "train"
+    },
+    {
+      "id": "ob-053",
+      "split": "train"
+    },
+    {
+      "id": "ob-054",
+      "split": "train"
+    },
+    {
+      "id": "ob-055",
+      "split": "validation"
+    },
+    {
+      "id": "ob-056",
+      "split": "test"
+    },
+    {
+      "id": "ob-057",
+      "split": "test"
+    },
+    {
+      "id": "ob-058",
+      "split": "train"
+    },
+    {
+      "id": "ob-059",
+      "split": "test"
+    },
+    {
+      "id": "ob-060",
+      "split": "train"
+    },
+    {
+      "id": "ob-061",
+      "split": "test"
+    },
+    {
+      "id": "ob-062",
+      "split": "train"
+    },
+    {
+      "id": "ob-063",
+      "split": "train"
+    },
+    {
+      "id": "ob-064",
+      "split": "train"
+    },
+    {
+      "id": "ob-065",
+      "split": "validation"
+    },
+    {
+      "id": "ob-066",
+      "split": "train"
+    },
+    {
+      "id": "ob-067",
+      "split": "train"
+    },
+    {
+      "id": "ob-068",
+      "split": "train"
+    },
+    {
+      "id": "ob-069",
+      "split": "validation"
+    },
+    {
+      "id": "ob-070",
+      "split": "train"
+    },
+    {
+      "id": "ob-071",
+      "split": "validation"
+    },
+    {
+      "id": "ob-072",
+      "split": "validation"
+    },
+    {
+      "id": "ob-073",
+      "split": "train"
+    },
+    {
+      "id": "ob-074",
+      "split": "validation"
+    },
+    {
+      "id": "ob-075",
+      "split": "test"
+    },
+    {
+      "id": "ob-076",
+      "split": "train"
+    },
+    {
+      "id": "ob-077",
+      "split": "train"
+    },
+    {
+      "id": "ob-078",
+      "split": "validation"
+    },
+    {
+      "id": "ob-079",
+      "split": "train"
+    },
+    {
+      "id": "ob-080",
+      "split": "train"
+    },
+    {
+      "id": "ob-081",
+      "split": "train"
+    },
+    {
+      "id": "ob-082",
+      "split": "train"
+    },
+    {
+      "id": "ob-083",
+      "split": "train"
+    },
+    {
+      "id": "ob-084",
+      "split": "test"
+    },
+    {
+      "id": "ob-085",
+      "split": "test"
+    },
+    {
+      "id": "ob-086",
+      "split": "train"
+    },
+    {
+      "id": "ob-087",
+      "split": "validation"
+    },
+    {
+      "id": "ob-088",
+      "split": "train"
+    },
+    {
+      "id": "ob-089",
+      "split": "train"
+    },
+    {
+      "id": "ob-090",
+      "split": "test"
+    }
+  ],
+  "settings": {
+    "queries": 5,
+    "timeout_seconds": 30,
+    "window_seconds": 60,
+    "policies": [
+      "fixed",
+      "coverage"
+    ],
+    "thresholds": [
+      0,
+      0.25,
+      0.5,
+      0.75
+    ]
+  },
+  "regimes": [
+    {
+      "name": "full",
+      "percent": 0,
+      "seeds": [
+        4101
+      ],
+      "drop": []
+    },
+    {
+      "name": "mask30",
+      "percent": 30,
+      "seeds": [
+        4101,
+        4102,
+        4103,
+        4104,
+        4105
+      ],
+      "drop": []
+    },
+    {
+      "name": "mask60",
+      "percent": 60,
+      "seeds": [
+        4101
+      ],
+      "drop": []
+    },
+    {
+      "name": "no_logs",
+      "percent": 0,
+      "seeds": [
+        4101
+      ],
+      "drop": [
+        "logs"
+      ]
+    },
+    {
+      "name": "no_traces",
+      "percent": 0,
+      "seeds": [
+        4101
+      ],
+      "drop": [
+        "traces"
+      ]
+    }
+  ]
+}
