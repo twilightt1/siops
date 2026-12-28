@@ -61,3 +61,8 @@ jobs:
           jq -e '.status == "verified" and .queries == 0' "$sample_dir/verified.json"
           "${wheel_run[@]}" siops report "$sample_dir/watch" "$sample_dir/watch.html"
           [[ $(<"$sample_dir/watch.html") == *"No alerts detected"* ]]
+          "${wheel_run[@]}" siops export "$sample_dir/watch" "$sample_dir/watch.zip"
+          "${wheel_run[@]}" python -m zipfile -e "$sample_dir/watch.zip" "$sample_dir/received"
+          (cd "$sample_dir/received" && sha256sum -c SHA256SUMS)
+          "${wheel_run[@]}" siops verify "$sample_dir/received" > "$sample_dir/received.json"
+          jq -e '.status == "verified"' "$sample_dir/received.json"

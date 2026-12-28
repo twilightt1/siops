@@ -2,7 +2,9 @@
 
 import json
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from pathlib import Path
+from zipfile import ZipFile
 
 import pytest
 from typer.testing import CliRunner
@@ -187,6 +189,44 @@ def test_triage_cli_captures_label_free_window_and_replays(
     assert checked["verified_queries"] == checked["queries"] == 3
     assert checked["issues"] == []
 
+    (case / "bundle" / "truth.json").write_text('{"culprit":"PRIVATE_EVALUATOR"}')
+    (case / "evidence" / "unreferenced.json").write_text("unreferenced")
+    packed = tmp_path / "run.zip"
+    exported = CliRunner().invoke(app, ["export", str(destination), str(packed)])
+    assert exported.exit_code == 0, exported.output
+    archive_bytes = packed.read_bytes()
+    received = tmp_path / "received"
+    with ZipFile(packed) as archive:
+        names = archive.namelist()
+        assert {Path(name).name for name in names}.isdisjoint(
+            {"truth.json", "unreferenced.json"}
+        )
+        assert {"triage.json", "report.html", "SHA256SUMS"}.issubset(names)
+        for line in archive.read("SHA256SUMS").decode().splitlines():
+            fingerprint, path = line.split("  ", 1)
+            assert sha256(archive.read(path)).hexdigest() == fingerprint
+        archive.extractall(received)
+    assert "Verified" in (received / "report.html").read_text()
+    moved = CliRunner().invoke(app, ["verify", str(received)])
+    assert moved.exit_code == 0, moved.output
+    second = CliRunner().invoke(app, ["export", str(destination), str(packed)])
+    assert second.exit_code != 0
+    assert packed.read_bytes() == archive_bytes
+    received_bundle = received / entry.incident_id / "bundle"
+    received_replay = CliRunner().invoke(
+        app,
+        [
+            "agent",
+            str(received_bundle),
+            "--evidence-dir",
+            str(tmp_path / "received-replay"),
+            "--window-seconds",
+            "4",
+        ],
+    )
+    assert received_replay.exit_code == 0, received_replay.output
+    assert json.loads(received_replay.stdout)["candidates"] == prediction["candidates"]
+
     summary = destination / "triage.json"
     original = summary.read_text()
     modified = json.loads(original)
@@ -204,6 +244,10 @@ def test_triage_cli_captures_label_free_window_and_replays(
     corrupt = CliRunner().invoke(app, ["verify", str(destination)])
     assert corrupt.exit_code == 1, corrupt.output
     assert json.loads(corrupt.stdout)["issues"][0]["reason"] == "invalid"
+    rejected = tmp_path / "rejected.zip"
+    failed_export = CliRunner().invoke(app, ["export", str(destination), str(rejected)])
+    assert failed_export.exit_code != 0
+    assert not rejected.exists()
     artifact.unlink()
     missing = CliRunner().invoke(app, ["verify", str(destination)])
     assert missing.exit_code == 1, missing.output

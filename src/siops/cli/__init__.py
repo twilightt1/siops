@@ -7,6 +7,7 @@ import typer
 
 from .agent import investigate_agent
 from .capture import capture_otlp
+from .export import export_run
 from .inspect import inspect_bundle
 from .investigate import investigate_bundle
 from .report import report_triage
@@ -22,6 +23,7 @@ app.command("triage")(triage_capture)
 app.command("watch")(watch_capture)
 app.command("report")(report_triage)
 app.command("verify")(verify_run)
+app.command("export")(export_run)
 
 
 @app.callback(invoke_without_command=True)

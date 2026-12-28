@@ -96,6 +96,17 @@ uv run siops verify ./triage-run
 
 Use `siops verify` to check a saved triage or watch directory in scripts. It checks the query artifact checksums, matches their metadata to the ledger, and validates candidate citations. It emits JSON and returns a nonzero exit code when evidence is missing, invalid or mismatched.
 
+### Export and replay on another machine
+
+```sh
+uv run --extra lab siops export ./triage-run ./incident.zip
+unzip ./incident.zip -d ./received
+uv run siops verify ./received
+uv run --extra lab siops inspect ./received/alert-0001/bundle
+```
+
+Open `received/report.html` in a browser. Use `siops agent` on an exported alert bundle to run a new investigation. The archive includes normalized telemetry and query responses as recorded, which can contain sensitive data. It packages the referenced evidence and bundle files, and it includes `SHA256SUMS` for checking the extracted files.
+
 Each line in the probe log carries a timezone-aware `observed_at`, a `service` identity object, and an HTTP `status` or `null` for transport failure. The default opens an alert after two consecutive 5xx or failed probes and closes it after two responses below 500. A gap longer than ten seconds resets a streak. The workflow uses 30 seconds of telemetry on either side of detection and five fixed queries. Run triage after the Collector has flushed the window.
 
 Use `siops watch ./probes.jsonl ./otlp ./live-run` while a producer appends probe outcomes. It emits JSON Lines for alert opening, recovery and completed investigation. It updates `triage.json` as events occur, so `siops report` can read the result while the watcher is running. Investigation starts when the probe stream covers the post-alert window and the five-second Collector settling period has passed.
