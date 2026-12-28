@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0a14
+
+- Added a Parquet adapter and Incident Bundle export for RE3-Sock Shop with a separate evaluator label API.
+
 ## 0.1.0a13
 
 - Added repeatable `--prioritize-service` hints to `siops agent`. Accepts service names and qualified JSON identities in both deterministic and local-model investigations.

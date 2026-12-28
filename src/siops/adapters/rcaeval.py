@@ -1,4 +1,4 @@
-"""Read RCAEval RE2-OnlineBoutique and RE2-Sock Shop Parquet cases."""
+"""Read RCAEval RE2-OnlineBoutique and RE2/RE3-Sock Shop Parquet cases."""
 
 from __future__ import annotations
 
@@ -33,8 +33,16 @@ from siops.telemetry import (
 from siops.telemetry.bundle import write_incident_bundle
 from siops.telemetry.reader import Record
 
-_CASE_NAME = re.compile(r"re2(ob|ss)_([a-z0-9-]+)_([a-z]+)_([1-9][0-9]*)")
-_SYSTEMS = {"ob": "OnlineBoutique", "ss": "Sock Shop"}
+_CASE_NAMES = {
+    "re2-ob": re.compile(r"re2ob_([a-z0-9-]+)_([a-z]+)_([1-9][0-9]*)"),
+    "re2-ss": re.compile(r"re2ss_([a-z0-9-]+)_([a-z]+)_([1-9][0-9]*)"),
+    "re3-ss": re.compile(r"re3ss_([a-z0-9-]+)_(f[1-9][0-9]*)_([1-9][0-9]*)"),
+}
+_DATASET_NAMES = {
+    "re2-ob": "RE2-OnlineBoutique",
+    "re2-ss": "RE2-Sock Shop",
+    "re3-ss": "RE3-Sock Shop",
+}
 _ALIASES = {"frontendservice": "frontend"}
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _SECOND = timedelta(seconds=1)
@@ -77,10 +85,12 @@ class RCAEvalGroundTruth:
     repetition: int
 
 
-def _case_match(directory: Path, incident_id: str, system: str) -> re.Match[str]:
-    match = _CASE_NAME.fullmatch(directory.name)
-    if match is None or match[1] != system:
-        raise ValueError(f"expected an RCAEval RE2-{_SYSTEMS[system]} case directory")
+def _case_match(directory: Path, incident_id: str, dataset: str) -> re.Match[str]:
+    match = _CASE_NAMES[dataset].fullmatch(directory.name)
+    if match is None:
+        raise ValueError(
+            f"expected an RCAEval {_DATASET_NAMES[dataset]} case directory"
+        )
     if (
         not incident_id
         or incident_id != incident_id.strip()
@@ -94,7 +104,7 @@ def read_re2_ob_ground_truth(
     directory: Path, *, incident_id: str
 ) -> RCAEvalGroundTruth:
     """Decode the benchmark label separately, using the same opaque incident ID."""
-    _, service, fault, repetition = _case_match(directory, incident_id, "ob").groups()
+    service, fault, repetition = _case_match(directory, incident_id, "re2-ob").groups()
     return RCAEvalGroundTruth(
         incident_id,
         ServiceId(name=_ALIASES.get(service, service)),
@@ -106,8 +116,21 @@ def read_re2_ob_ground_truth(
 def read_re2_ss_ground_truth(
     directory: Path, *, incident_id: str
 ) -> RCAEvalGroundTruth:
-    """Decode a Sock Shop label for the evaluator using the same opaque ID."""
-    _, service, fault, repetition = _case_match(directory, incident_id, "ss").groups()
+    """Decode an RE2-Sock Shop label for the evaluator using the same opaque ID."""
+    return _read_sock_shop_ground_truth(directory, incident_id, "re2-ss")
+
+
+def read_re3_ss_ground_truth(
+    directory: Path, *, incident_id: str
+) -> RCAEvalGroundTruth:
+    """Decode an RE3-Sock Shop label for the evaluator using the same opaque ID."""
+    return _read_sock_shop_ground_truth(directory, incident_id, "re3-ss")
+
+
+def _read_sock_shop_ground_truth(
+    directory: Path, incident_id: str, dataset: str
+) -> RCAEvalGroundTruth:
+    service, fault, repetition = _case_match(directory, incident_id, dataset).groups()
     return RCAEvalGroundTruth(
         incident_id, ServiceId(name=service), fault, int(repetition)
     )
@@ -122,7 +145,7 @@ def load_re2_ob_case(
     should be exposed to the agent. Keep the source directory on the evaluator
     side because its name encodes the benchmark label.
     """
-    _case_match(directory, incident_id, "ob")
+    _case_match(directory, incident_id, "re2-ob")
     if window_seconds <= 0:
         raise ValueError("window_seconds must be positive")
     marker = int((directory / "inject_time.txt").read_text().strip())
@@ -130,34 +153,50 @@ def load_re2_ob_case(
     extent = timedelta(seconds=window_seconds)
     window = TimeWindow(start=center - extent, end=center + extent)
 
-    return _open_case(_source_files(directory), window, incident_id, "ob")
+    return _open_case(_source_files(directory), window, incident_id, "re2-ob")
 
 
 def load_re2_ss_case(
     directory: Path, *, incident_id: str, window: TimeWindow | None = None
 ) -> RCAEvalCase:
-    """Open a Sock Shop Parquet case with explicit or recorded metric bounds."""
-    _case_match(directory, incident_id, "ss")
+    """Open an RE2-Sock Shop case with explicit or recorded metric bounds."""
+    return _load_sock_shop_case(directory, incident_id, window, "re2-ss")
+
+
+def load_re3_ss_case(
+    directory: Path, *, incident_id: str, window: TimeWindow | None = None
+) -> RCAEvalCase:
+    """Open an RE3-Sock Shop case with explicit or recorded metric bounds."""
+    return _load_sock_shop_case(directory, incident_id, window, "re3-ss")
+
+
+def _load_sock_shop_case(
+    directory: Path, incident_id: str, window: TimeWindow | None, dataset: str
+) -> RCAEvalCase:
+    _case_match(directory, incident_id, dataset)
     sources = _source_files(directory)
     if window is None:
+        dataset_name = dataset.upper()
         metrics = sources.get(Signal.METRICS)
         if metrics is None:
             raise ValueError(
-                "RE2-SS requires metrics or an explicit observation window"
+                f"{dataset_name} requires metrics or an explicit observation window"
             )
         if "time" not in metrics.schema.names:
-            raise ValueError("invalid RE2-SS metrics schema: missing time")
+            raise ValueError(f"invalid {dataset_name} metrics schema: missing time")
         if not pa.types.is_integer(metrics.schema.field("time").type):
-            raise ValueError("invalid RE2-SS metrics schema: time type")
+            raise ValueError(f"invalid {dataset_name} metrics schema: time type")
         times = metrics.to_table(columns=["time"])["time"]
         bounds = pc.min_max(times).as_py()
         if bounds["min"] is None:
-            raise ValueError("RE2-SS metrics have no recorded observation bounds")
+            raise ValueError(
+                f"{dataset_name} metrics have no recorded observation bounds"
+            )
         window = TimeWindow(
             start=_EPOCH + bounds["min"] * _SECOND,
             end=_EPOCH + (bounds["max"] + 1) * _SECOND,
         )
-    return _open_case(sources, window, incident_id, "ss")
+    return _open_case(sources, window, incident_id, dataset)
 
 
 def _source_files(directory: Path) -> dict[Signal, ds.Dataset]:
@@ -171,9 +210,12 @@ def _source_files(directory: Path) -> dict[Signal, ds.Dataset]:
 
 
 def _open_case(
-    sources: dict[Signal, ds.Dataset], window: TimeWindow, incident_id: str, system: str
+    sources: dict[Signal, ds.Dataset],
+    window: TimeWindow,
+    incident_id: str,
+    dataset: str,
 ) -> RCAEvalCase:
-    reader = _RCAEvalReader(sources, window, system)
+    reader = _RCAEvalReader(sources, window, dataset)
     incident = Incident(
         incident_id=incident_id,
         observation_start=window.start,
@@ -201,8 +243,20 @@ def export_re2_ss_bundle(
     incident_id: str,
     window: TimeWindow | None = None,
 ) -> Path:
-    """Export Sock Shop metrics and optional signals under an opaque ID."""
+    """Export RE2-Sock Shop metrics and optional signals under an opaque ID."""
     case = load_re2_ss_case(source, incident_id=incident_id, window=window)
+    return case.reader._write_bundle(destination, case.incident)
+
+
+def export_re3_ss_bundle(
+    source: Path,
+    destination: Path,
+    *,
+    incident_id: str,
+    window: TimeWindow | None = None,
+) -> Path:
+    """Export RE3-Sock Shop metrics and optional signals under an opaque ID."""
+    case = load_re3_ss_case(source, incident_id=incident_id, window=window)
     return case.reader._write_bundle(destination, case.incident)
 
 
@@ -267,13 +321,13 @@ def _result(
 
 class _RCAEvalReader:
     def __init__(
-        self, sources: dict[Signal, ds.Dataset], observation: TimeWindow, system: str
+        self, sources: dict[Signal, ds.Dataset], observation: TimeWindow, dataset: str
     ) -> None:
         self._sources = sources
         self._observation = observation
-        self.source = f"rcaeval/re2-{system}"
-        self._aliases = _ALIASES if system == "ob" else {}
-        dataset = f"RE2-{system.upper()}"
+        self.source = f"rcaeval/{dataset}"
+        self._aliases = _ALIASES if dataset == "re2-ob" else {}
+        dataset_name = dataset.upper()
         self._metric_columns: dict[str, tuple[ServiceId, str]] = {}
         for signal, required in (
             (Signal.METRICS, ("time",)),
@@ -286,7 +340,7 @@ class _RCAEvalReader:
             for name in required:
                 if name not in schema.names:
                     raise ValueError(
-                        f"invalid {dataset} {signal.value} schema: missing {name}"
+                        f"invalid {dataset_name} {signal.value} schema: missing {name}"
                     )
                 kind = schema.field(name).type
                 if name in _INTEGER_COLUMNS:
@@ -296,7 +350,7 @@ class _RCAEvalReader:
                     valid |= name == "parentSpanID" and pa.types.is_null(kind)
                 if not valid:
                     raise ValueError(
-                        f"invalid {dataset} {signal.value} schema: {name} type"
+                        f"invalid {dataset_name} {signal.value} schema: {name} type"
                     )
 
         metrics = sources.get(Signal.METRICS)
@@ -309,7 +363,7 @@ class _RCAEvalReader:
             if not service or not (
                 pa.types.is_floating(column.type) or pa.types.is_integer(column.type)
             ):
-                raise ValueError(f"invalid {dataset} metric column")
+                raise ValueError(f"invalid {dataset_name} metric column")
             self._metric_columns[column.name] = (self._service(service), name)
 
     def _service(self, name: str) -> ServiceId:

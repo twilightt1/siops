@@ -9,10 +9,13 @@ import pytest
 from siops.adapters.rcaeval import (
     export_re2_ob_bundle,
     export_re2_ss_bundle,
+    export_re3_ss_bundle,
     load_re2_ob_case,
     load_re2_ss_case,
+    load_re3_ss_case,
     read_re2_ob_ground_truth,
     read_re2_ss_ground_truth,
+    read_re3_ss_ground_truth,
 )
 from siops.telemetry import (
     Availability,
@@ -234,10 +237,17 @@ def test_exported_re2_ob_matches_the_adapter_at_subsecond_boundaries(
     assert replay.search_logs(logs) == direct.reader.search_logs(logs)
 
 
+@pytest.mark.parametrize(("suite", "fault"), [("re2", "delay"), ("re3", "f3")])
 def test_sock_shop_bundle_matches_reader_without_an_injection_file(
-    tmp_path: Path,
+    tmp_path: Path, suite: str, fault: str
 ) -> None:
-    source = tmp_path / "re2ss_carts_delay_2"
+    source = tmp_path / f"{suite}ss_carts_{fault}_2"
+    load_case = load_re2_ss_case if suite == "re2" else load_re3_ss_case
+    wrong_loader = load_re3_ss_case if suite == "re2" else load_re2_ss_case
+    export_bundle = export_re2_ss_bundle if suite == "re2" else export_re3_ss_bundle
+    read_label = (
+        read_re2_ss_ground_truth if suite == "re2" else read_re3_ss_ground_truth
+    )
     source.mkdir()
     pq.write_table(
         pa.table(
@@ -256,25 +266,27 @@ def test_sock_shop_bundle_matches_reader_without_an_injection_file(
         source / "logs.parquet",
     )
     incident_id = "ss-017"
-    direct = load_re2_ss_case(source, incident_id=incident_id)
-    assert direct.incident.source == "rcaeval/re2-ss"
+    direct = load_case(source, incident_id=incident_id)
+    assert direct.incident.source == f"rcaeval/{suite}-ss"
     assert direct.incident.available_signals == (Signal.METRICS, Signal.LOGS)
     assert direct.incident.observation_start == CENTER - timedelta(seconds=2)
     assert direct.incident.observation_end == CENTER + timedelta(seconds=4)
-    label = read_re2_ss_ground_truth(source, incident_id=incident_id)
+    label = read_label(source, incident_id=incident_id)
     assert (label.root_service.name, label.fault_type, label.repetition) == (
         "carts",
-        "delay",
+        fault,
         2,
     )
     assert source.name not in direct.incident.model_dump_json()
     with pytest.raises(ValueError, match="opaque"):
-        load_re2_ss_case(source, incident_id=source.name)
+        load_case(source, incident_id=source.name)
+    with pytest.raises(ValueError, match="case directory"):
+        wrong_loader(source, incident_id=incident_id)
 
     window = TimeWindow(start=CENTER, end=CENTER + timedelta(seconds=3))
-    bounded = load_re2_ss_case(source, incident_id=incident_id, window=window)
+    bounded = load_case(source, incident_id=incident_id, window=window)
     replay = ReplayReader.from_bundle(
-        export_re2_ss_bundle(
+        export_bundle(
             source, tmp_path / "bundle", incident_id=incident_id, window=window
         )
     )
