@@ -9,7 +9,7 @@ The [research report](https://github.com/twilightt1/siops/blob/v0.1.0a8/docs/res
 From a Python 3.11 or 3.12 virtual environment, install the release wheel with the telemetry tools.
 
 ```sh
-python -m pip install 'siops[lab] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a10/siops-0.1.0a10-py3-none-any.whl'
+python -m pip install 'siops[lab] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a11/siops-0.1.0a11-py3-none-any.whl'
 siops --version
 ```
 
@@ -19,7 +19,7 @@ Download the small sample generator for this release to try the CLI from any dir
 
 ```sh
 sample_dir=$(mktemp -d)
-curl -fsSL https://raw.githubusercontent.com/twilightt1/siops/v0.1.0a10/examples/make_sample_bundle.py \
+curl -fsSL https://raw.githubusercontent.com/twilightt1/siops/v0.1.0a11/examples/make_sample_bundle.py \
   -o "$sample_dir/make_sample_bundle.py"
 python "$sample_dir/make_sample_bundle.py" "$sample_dir/sample"
 siops inspect "$sample_dir/sample" --seed 4101
@@ -68,6 +68,8 @@ With the `lab` extra installed, call `load_re2_ob_case(directory, incident_id=op
 Set `SIOPS_RE2_OB_ROOT` to the local dataset root when running `pytest` to exercise all 90 cases in the snapshot.
 
 Use `export_re2_ob_bundle(source, destination, incident_id=opaque_id)` to write a new bundle. Its manifest and Parquet files contain incident metadata, telemetry and service inventory. Keep the evaluator's label index in a separate directory.
+
+For RE2-Sock Shop Parquet cases, use `load_re2_ss_case` or `export_re2_ss_bundle` with an opaque ID. These functions default to the recorded metric timestamps and accept an explicit `TimeWindow` for a bounded observation. The evaluator can call `read_re2_ss_ground_truth` separately.
 
 Open a bundle with `ReplayReader.from_bundle(destination)` from `siops.telemetry.replay`. Its queries use half-open UTC windows. An optional timezone-aware `as_of` bounds timestamped records by event time. To compare saved bundles with the source adapter, also set `SIOPS_RE2_OB_BUNDLES` to the bundle root and `SIOPS_RE2_OB_LABELS` to the evaluator's JSON index.
 

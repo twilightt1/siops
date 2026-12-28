@@ -1,4 +1,4 @@
-"""Read one RCAEval RE2-OnlineBoutique Parquet case through TelemetryReader."""
+"""Read RCAEval RE2-OnlineBoutique and RE2-Sock Shop Parquet cases."""
 
 from __future__ import annotations
 
@@ -33,8 +33,8 @@ from siops.telemetry import (
 from siops.telemetry.bundle import write_incident_bundle
 from siops.telemetry.reader import Record
 
-_SOURCE = "rcaeval/re2-ob"
-_CASE_NAME = re.compile(r"re2ob_([a-z0-9-]+)_([a-z]+)_([1-9][0-9]*)")
+_CASE_NAME = re.compile(r"re2(ob|ss)_([a-z0-9-]+)_([a-z]+)_([1-9][0-9]*)")
+_SYSTEMS = {"ob": "OnlineBoutique", "ss": "Sock Shop"}
 _ALIASES = {"frontendservice": "frontend"}
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _SECOND = timedelta(seconds=1)
@@ -77,10 +77,10 @@ class RCAEvalGroundTruth:
     repetition: int
 
 
-def _case_match(directory: Path, incident_id: str) -> re.Match[str]:
+def _case_match(directory: Path, incident_id: str, system: str) -> re.Match[str]:
     match = _CASE_NAME.fullmatch(directory.name)
-    if match is None:
-        raise ValueError("expected an RCAEval RE2-OnlineBoutique case directory")
+    if match is None or match[1] != system:
+        raise ValueError(f"expected an RCAEval RE2-{_SYSTEMS[system]} case directory")
     if (
         not incident_id
         or incident_id != incident_id.strip()
@@ -94,8 +94,23 @@ def read_re2_ob_ground_truth(
     directory: Path, *, incident_id: str
 ) -> RCAEvalGroundTruth:
     """Decode the benchmark label separately, using the same opaque incident ID."""
-    service, fault, repetition = _case_match(directory, incident_id).groups()
-    return RCAEvalGroundTruth(incident_id, _service(service), fault, int(repetition))
+    _, service, fault, repetition = _case_match(directory, incident_id, "ob").groups()
+    return RCAEvalGroundTruth(
+        incident_id,
+        ServiceId(name=_ALIASES.get(service, service)),
+        fault,
+        int(repetition),
+    )
+
+
+def read_re2_ss_ground_truth(
+    directory: Path, *, incident_id: str
+) -> RCAEvalGroundTruth:
+    """Decode a Sock Shop label for the evaluator using the same opaque ID."""
+    _, service, fault, repetition = _case_match(directory, incident_id, "ss").groups()
+    return RCAEvalGroundTruth(
+        incident_id, ServiceId(name=service), fault, int(repetition)
+    )
 
 
 def load_re2_ob_case(
@@ -107,7 +122,7 @@ def load_re2_ob_case(
     should be exposed to the agent. Keep the source directory on the evaluator
     side because its name encodes the benchmark label.
     """
-    _case_match(directory, incident_id)
+    _case_match(directory, incident_id, "ob")
     if window_seconds <= 0:
         raise ValueError("window_seconds must be positive")
     marker = int((directory / "inject_time.txt").read_text().strip())
@@ -115,19 +130,56 @@ def load_re2_ob_case(
     extent = timedelta(seconds=window_seconds)
     window = TimeWindow(start=center - extent, end=center + extent)
 
+    return _open_case(_source_files(directory), window, incident_id, "ob")
+
+
+def load_re2_ss_case(
+    directory: Path, *, incident_id: str, window: TimeWindow | None = None
+) -> RCAEvalCase:
+    """Open a Sock Shop Parquet case with explicit or recorded metric bounds."""
+    _case_match(directory, incident_id, "ss")
+    sources = _source_files(directory)
+    if window is None:
+        metrics = sources.get(Signal.METRICS)
+        if metrics is None:
+            raise ValueError(
+                "RE2-SS requires metrics or an explicit observation window"
+            )
+        if "time" not in metrics.schema.names:
+            raise ValueError("invalid RE2-SS metrics schema: missing time")
+        if not pa.types.is_integer(metrics.schema.field("time").type):
+            raise ValueError("invalid RE2-SS metrics schema: time type")
+        times = metrics.to_table(columns=["time"])["time"]
+        bounds = pc.min_max(times).as_py()
+        if bounds["min"] is None:
+            raise ValueError("RE2-SS metrics have no recorded observation bounds")
+        window = TimeWindow(
+            start=_EPOCH + bounds["min"] * _SECOND,
+            end=_EPOCH + (bounds["max"] + 1) * _SECOND,
+        )
+    return _open_case(sources, window, incident_id, "ss")
+
+
+def _source_files(directory: Path) -> dict[Signal, ds.Dataset]:
     sources = {}
     for signal in Signal:
         path = directory / f"{signal.value}.parquet"
         if path.exists():
             sources[signal] = ds.dataset(path, format="parquet")
 
-    reader = _RCAEvalReader(sources, window)
+    return sources
+
+
+def _open_case(
+    sources: dict[Signal, ds.Dataset], window: TimeWindow, incident_id: str, system: str
+) -> RCAEvalCase:
+    reader = _RCAEvalReader(sources, window, system)
     incident = Incident(
         incident_id=incident_id,
         observation_start=window.start,
         observation_end=window.end,
         available_signals=tuple(sources),
-        source=_SOURCE,
+        source=reader.source,
     )
     return RCAEvalCase(incident, reader)
 
@@ -142,8 +194,16 @@ def export_re2_ob_bundle(
     return case.reader._write_bundle(destination, case.incident)
 
 
-def _service(name: str) -> ServiceId:
-    return ServiceId(name=_ALIASES.get(name, name))
+def export_re2_ss_bundle(
+    source: Path,
+    destination: Path,
+    *,
+    incident_id: str,
+    window: TimeWindow | None = None,
+) -> Path:
+    """Export Sock Shop metrics and optional signals under an opaque ID."""
+    case = load_re2_ss_case(source, incident_id=incident_id, window=window)
+    return case.reader._write_bundle(destination, case.incident)
 
 
 def _time_filter(
@@ -158,18 +218,20 @@ def _time_filter(
     return (ds.field(column) >= first) & (ds.field(column) < stop)
 
 
-def _service_filter(column: str, service: ServiceId | None) -> ds.Expression:
+def _service_filter(
+    column: str, service: ServiceId | None, aliases: dict[str, str]
+) -> ds.Expression:
     if service is None:
         return ds.scalar(True)
     if (
         service.namespace is not None
         or service.environment is not None
-        or service.name in _ALIASES
+        or service.name in aliases
     ):
         return ds.scalar(False)
     names = [
         service.name,
-        *(alias for alias, canonical in _ALIASES.items() if canonical == service.name),
+        *(alias for alias, canonical in aliases.items() if canonical == service.name),
     ]
     return ds.field(column).isin(names)
 
@@ -186,17 +248,18 @@ def _rows(
 def _result(
     result_type: type[QueryResult[Record]],
     rows: Iterable[Record] | None,
+    source: str,
     limit: int | None = None,
 ) -> QueryResult[Record]:
     if rows is None:
-        return result_type(status=Availability.UNAVAILABLE, source=_SOURCE)
+        return result_type(status=Availability.UNAVAILABLE, source=source)
     try:
         records = tuple(rows if limit is None else islice(rows, limit + 1))
     except (OSError, pa.ArrowInvalid):
-        return result_type(status=Availability.UNAVAILABLE, source=_SOURCE)
+        return result_type(status=Availability.UNAVAILABLE, source=source)
     return result_type(
         status=Availability.OK if records else Availability.EMPTY,
-        source=_SOURCE,
+        source=source,
         records=records[:limit],
         truncated=limit is not None and len(records) > limit,
     )
@@ -204,10 +267,13 @@ def _result(
 
 class _RCAEvalReader:
     def __init__(
-        self, sources: dict[Signal, ds.Dataset], observation: TimeWindow
+        self, sources: dict[Signal, ds.Dataset], observation: TimeWindow, system: str
     ) -> None:
         self._sources = sources
         self._observation = observation
+        self.source = f"rcaeval/re2-{system}"
+        self._aliases = _ALIASES if system == "ob" else {}
+        dataset = f"RE2-{system.upper()}"
         self._metric_columns: dict[str, tuple[ServiceId, str]] = {}
         for signal, required in (
             (Signal.METRICS, ("time",)),
@@ -220,7 +286,7 @@ class _RCAEvalReader:
             for name in required:
                 if name not in schema.names:
                     raise ValueError(
-                        f"invalid RE2-OB {signal.value} schema: missing {name}"
+                        f"invalid {dataset} {signal.value} schema: missing {name}"
                     )
                 kind = schema.field(name).type
                 if name in _INTEGER_COLUMNS:
@@ -230,7 +296,7 @@ class _RCAEvalReader:
                     valid |= name == "parentSpanID" and pa.types.is_null(kind)
                 if not valid:
                     raise ValueError(
-                        f"invalid RE2-OB {signal.value} schema: {name} type"
+                        f"invalid {dataset} {signal.value} schema: {name} type"
                     )
 
         metrics = sources.get(Signal.METRICS)
@@ -243,8 +309,11 @@ class _RCAEvalReader:
             if not service or not (
                 pa.types.is_floating(column.type) or pa.types.is_integer(column.type)
             ):
-                raise ValueError("invalid RE2-OB metric column")
-            self._metric_columns[column.name] = (_service(service), name)
+                raise ValueError(f"invalid {dataset} metric column")
+            self._metric_columns[column.name] = (self._service(service), name)
+
+    def _service(self, name: str) -> ServiceId:
+        return ServiceId(name=self._aliases.get(name, name))
 
     def _write_bundle(self, destination: Path, incident: Incident) -> Path:
         metrics = self._sources.get(Signal.METRICS)
@@ -268,7 +337,7 @@ class _RCAEvalReader:
     def query_metrics(self, request: MetricQuery) -> QueryResult[MetricPoint]:
         source = self._sources.get(Signal.METRICS)
         rows = None if source is None else self._metric_records(source, request)
-        return _result(QueryResult[MetricPoint], rows, request.limit)
+        return _result(QueryResult[MetricPoint], rows, self.source, request.limit)
 
     def _metric_records(
         self, source: ds.Dataset, request: MetricQuery
@@ -289,7 +358,7 @@ class _RCAEvalReader:
                 if value is not None and isfinite(value):
                     yield MetricPoint(
                         service=service,
-                        source=_SOURCE,
+                        source=self.source,
                         timestamp=timestamp,
                         name=name,
                         value=value,
@@ -298,7 +367,7 @@ class _RCAEvalReader:
     def search_logs(self, request: LogQuery) -> QueryResult[LogRecord]:
         source = self._sources.get(Signal.LOGS)
         rows = None if source is None else self._log_records(source, request)
-        return _result(QueryResult[LogRecord], rows, request.limit)
+        return _result(QueryResult[LogRecord], rows, self.source, request.limit)
 
     def _log_records(
         self, source: ds.Dataset, request: LogQuery
@@ -306,15 +375,15 @@ class _RCAEvalReader:
         predicate = _time_filter(
             request.window, self._observation, "timestamp", _SECOND
         )
-        predicate &= _service_filter("container_name", request.service)
+        predicate &= _service_filter("container_name", request.service, self._aliases)
         if request.contains is not None:
             predicate &= pc.match_substring(
                 ds.field("message"), pattern=request.contains
             )
         for row in _rows(source, _LOG_COLUMNS, predicate):
             yield LogRecord(
-                service=_service(cast(str, row["container_name"])),
-                source=_SOURCE,
+                service=self._service(cast(str, row["container_name"])),
+                source=self.source,
                 timestamp=_EPOCH + cast(int, row["timestamp"]) * _SECOND,
                 body=cast(str, row["message"]),
             )
@@ -322,7 +391,7 @@ class _RCAEvalReader:
     def get_traces(self, request: TraceQuery) -> QueryResult[TraceSpan]:
         source = self._sources.get(Signal.TRACES)
         rows = None if source is None else self._trace_records(source, request)
-        return _result(QueryResult[TraceSpan], rows, request.limit)
+        return _result(QueryResult[TraceSpan], rows, self.source, request.limit)
 
     def _trace_records(
         self, source: ds.Dataset, request: TraceQuery
@@ -330,7 +399,7 @@ class _RCAEvalReader:
         predicate = _time_filter(
             request.window, self._observation, "startTime", _MICROSECOND
         )
-        predicate &= _service_filter("serviceName", request.service)
+        predicate &= _service_filter("serviceName", request.service, self._aliases)
         if request.trace_id is not None:
             predicate &= ds.field("traceID") == request.trace_id
         extra = tuple(name for name in _TRACE_ATTRIBUTES if name in source.schema.names)
@@ -343,8 +412,8 @@ class _RCAEvalReader:
                 if row[name] is not None
             }
             yield TraceSpan(
-                service=_service(cast(str, row["serviceName"])),
-                source=_SOURCE,
+                service=self._service(cast(str, row["serviceName"])),
+                source=self.source,
                 trace_id=cast(str, row["traceID"]),
                 span_id=cast(str, row["spanID"]),
                 parent_span_id=cast(str | None, row["parentSpanID"]),
@@ -356,7 +425,9 @@ class _RCAEvalReader:
 
     def get_services(self) -> QueryResult[ServiceId]:
         return _result(
-            QueryResult[ServiceId], self._services() if self._sources else None
+            QueryResult[ServiceId],
+            self._services() if self._sources else None,
+            self.source,
         )
 
     def _services(self) -> Iterator[ServiceId]:
@@ -372,7 +443,7 @@ class _RCAEvalReader:
                 )
                 table = source.to_table(columns=[service_column], filter=predicate)
                 names.update(
-                    _ALIASES.get(name, name)
+                    self._aliases.get(name, name)
                     for name in cast(
                         list[str | None], table[service_column].unique().to_pylist()
                     )

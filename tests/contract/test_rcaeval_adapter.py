@@ -8,8 +8,11 @@ import pytest
 
 from siops.adapters.rcaeval import (
     export_re2_ob_bundle,
+    export_re2_ss_bundle,
     load_re2_ob_case,
+    load_re2_ss_case,
     read_re2_ob_ground_truth,
+    read_re2_ss_ground_truth,
 )
 from siops.telemetry import (
     Availability,
@@ -229,6 +232,79 @@ def test_exported_re2_ob_matches_the_adapter_at_subsecond_boundaries(
     )
     logs = LogQuery(window=window, service=FRONTEND, contains="Cache")
     assert replay.search_logs(logs) == direct.reader.search_logs(logs)
+
+
+def test_sock_shop_bundle_matches_reader_without_an_injection_file(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "re2ss_carts_delay_2"
+    source.mkdir()
+    pq.write_table(
+        pa.table(
+            {
+                "time": [MARKER - 2, MARKER + 2, MARKER + 3],
+                "front-end_error": [0.0, 0.25, 1.0],
+                "carts_cpu": [1.0, None, 3.0],
+            }
+        ),
+        source / "metrics.parquet",
+    )
+    pq.write_table(
+        pa.table(
+            {"timestamp": [MARKER], "container_name": ["carts"], "message": ["retry"]}
+        ),
+        source / "logs.parquet",
+    )
+    incident_id = "ss-017"
+    direct = load_re2_ss_case(source, incident_id=incident_id)
+    assert direct.incident.source == "rcaeval/re2-ss"
+    assert direct.incident.available_signals == (Signal.METRICS, Signal.LOGS)
+    assert direct.incident.observation_start == CENTER - timedelta(seconds=2)
+    assert direct.incident.observation_end == CENTER + timedelta(seconds=4)
+    label = read_re2_ss_ground_truth(source, incident_id=incident_id)
+    assert (label.root_service.name, label.fault_type, label.repetition) == (
+        "carts",
+        "delay",
+        2,
+    )
+    assert source.name not in direct.incident.model_dump_json()
+    with pytest.raises(ValueError, match="opaque"):
+        load_re2_ss_case(source, incident_id=source.name)
+
+    window = TimeWindow(start=CENTER, end=CENTER + timedelta(seconds=3))
+    bounded = load_re2_ss_case(source, incident_id=incident_id, window=window)
+    replay = ReplayReader.from_bundle(
+        export_re2_ss_bundle(
+            source, tmp_path / "bundle", incident_id=incident_id, window=window
+        )
+    )
+    assert bounded.incident == replay.incident
+    query = MetricQuery(
+        window=window, service=ServiceId(name="front-end"), name="error"
+    )
+    assert [point.value for point in replay.query_metrics(query).records] == [0.25]
+    assert replay.query_metrics(query) == bounded.reader.query_metrics(query)
+    assert replay.search_logs(LogQuery(window=window)) == bounded.reader.search_logs(
+        LogQuery(window=window)
+    )
+    assert (
+        replay.get_traces(TraceQuery(window=window)).status is Availability.UNAVAILABLE
+    )
+    assert replay.get_traces(TraceQuery(window=window)) == bounded.reader.get_traces(
+        TraceQuery(window=window)
+    )
+
+
+def test_sock_shop_default_window_requires_recorded_timestamps(tmp_path: Path) -> None:
+    source = tmp_path / "re2ss_carts_delay_2"
+    source.mkdir()
+    with pytest.raises(ValueError, match="requires metrics"):
+        load_re2_ss_case(source, incident_id="ss-017")
+    pq.write_table(
+        pa.table({"time": pa.array([], type=pa.int64())}), source / "metrics.parquet"
+    )
+    with pytest.raises(ValueError, match="no recorded observation bounds"):
+        load_re2_ss_case(source, incident_id="ss-017")
 
 
 def test_local_re2_ob_snapshot() -> None:

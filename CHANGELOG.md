@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0a11
+
+- Read and export local RCAEval RE2-Sock Shop Parquet cases using recorded metric bounds or an explicit observation window. Ground-truth lookup uses a separate evaluator API.
+
 ## 0.1.0a10
 
 - Read uncompressed Collector JSONL across retained timestamped files and the active file when capturing an incident, running triage or following probes.
