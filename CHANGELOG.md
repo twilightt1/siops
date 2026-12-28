@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0a5
+
+- Added the opt-in `trace-fallback` policy. The final query can target one service with explicitly unavailable metrics. The five-call budget and fixed default are unchanged.
+- Added an availability comparison over saved and fresh OpenTelemetry incidents, a research report covering RCAEval and OpenTelemetry, and a recorded incident replay walkthrough.
+
+On eight fresh incidents with five paired masks each, the fallback reached 22/40 Top-1 and 0.6333 MRR. Trace-challenger reached 23/40 and 0.6125. The fallback rescued two rankings and harmed three.
+
 ## 0.1.0a4
 
 - Added the opt-in `trace-challenger` investigation policy and a separate metric attribute grouping option to `agent`, `triage` and `watch`.
