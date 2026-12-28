@@ -13,7 +13,22 @@ python -m pip install 'siops[lab] @ https://github.com/twilightt1/siops/releases
 siops --version
 ```
 
-## Quick start
+## Try the installed wheel
+
+Download the small sample generator for this release to try the CLI from any directory. Once downloaded, the example runs offline with synthetic metrics, logs and traces.
+
+```sh
+sample_dir=$(mktemp -d)
+curl -fsSL https://raw.githubusercontent.com/twilightt1/siops/v0.1.0a10/examples/make_sample_bundle.py \
+  -o "$sample_dir/make_sample_bundle.py"
+python "$sample_dir/make_sample_bundle.py" "$sample_dir/sample"
+siops inspect "$sample_dir/sample" --seed 4101
+siops agent "$sample_dir/sample" --evidence-dir "$sample_dir/evidence"
+```
+
+The agent ranks `inventory` first and saves the query responses in `$sample_dir/evidence`.
+
+## Quick start from source
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run these commands from the repository root. The synthetic sample requires no model, external telemetry or API key.
 
