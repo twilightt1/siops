@@ -1,6 +1,6 @@
-# SentinelOps AI
+# SIOps
 
-SentinelOps AI is a Python project for root cause analysis of microservice incidents. The initial package provides an installable command-line entry point and a development workflow for Python 3.11 and 3.12.
+SIOps is a Python project for root cause analysis of microservice incidents. The initial package provides an installable command-line entry point and a development workflow for Python 3.11 and 3.12.
 
 ## Quick start
 
@@ -8,12 +8,13 @@ Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run th
 
 ```sh
 uv sync --locked --python 3.12
-uv run --no-sync sentinelops --version
+uv run --no-sync siops --version
 ```
 
 ## Development checks
 
 ```sh
+uv sync --locked --extra lab --python 3.12
 uv run --no-sync ruff check .
 uv run --no-sync ruff format --check .
 uv run --no-sync mypy
@@ -24,4 +25,24 @@ uv build --python 3.12
 
 GitHub Actions runs these checks on Python 3.11 and 3.12. The source distribution includes the package and its smoke tests. Benchmark inputs and experiment recordings stay in the research workspace.
 
-SentinelOps AI is available under the [Apache License, Version 2.0](LICENSE).
+## Read a local RCAEval case
+
+With the `lab` extra installed, call `load_re2_ob_case(directory, incident_id=opaque_id)` from `siops.adapters.rcaeval` for an extracted RE2-OnlineBoutique Parquet case. Use its `incident` and `reader` to query the bounded observation window. The evaluator can call `read_re2_ob_ground_truth` separately with the same ID.
+
+Set `SIOPS_RE2_OB_ROOT` to the local dataset root when running `pytest` to exercise all 90 cases in the snapshot.
+
+Use `export_re2_ob_bundle(source, destination, incident_id=opaque_id)` to write a new bundle. Its manifest and Parquet files contain incident metadata, telemetry and service inventory. Keep the evaluator's label index in a separate directory.
+
+Open a bundle with `ReplayReader.from_bundle(destination)` from `siops.telemetry.replay`. Its queries use half-open UTC windows. An optional timezone-aware `as_of` bounds timestamped records by event time. To compare saved bundles with the source adapter, also set `SIOPS_RE2_OB_BUNDLES` to the bundle root and `SIOPS_RE2_OB_LABELS` to the evaluator's JSON index.
+
+Use `reader.with_missing_telemetry(seed=4101, percent=30)` to open an independent replay variant over the same Parquet files. It samples `floor(percent × service–modality cells / 100)` without replacement. A masked service-specific query returns `unavailable`. Cross-service queries exclude masked rows before applying the limit, and service inventory stays visible. The evaluator can reproduce the mask with `siops.telemetry.missing.sample_missing_cells`.
+
+Inspect one public bundle with the `lab` extra installed.
+
+```sh
+uv run --extra lab siops inspect ./incident-0042 --seed 4101
+```
+
+The JSON shows the observation window, service inventory, stored row counts and the seed mask totals. `--mask-percent` overrides the default of 30. Skip `--seed` for baseline metadata. Keep ground truth in the separate evaluator index.
+
+SIOps is available under the [Apache License, Version 2.0](LICENSE).

@@ -1,0 +1,26 @@
+"""Command-line entry point for SIOps."""
+
+from importlib.metadata import version
+from typing import Annotated
+
+import typer
+
+from .inspect import inspect_bundle
+
+app = typer.Typer(add_completion=False)
+app.command("inspect")(inspect_bundle)
+
+
+@app.callback(invoke_without_command=True)
+def main(
+    ctx: typer.Context,
+    show_version: Annotated[
+        bool, typer.Option("--version", help="Show the installed SIOps version.")
+    ] = False,
+) -> None:
+    """SIOps telemetry tools."""
+    if show_version:
+        typer.echo(version("siops"))
+        raise typer.Exit()
+    if ctx.invoked_subcommand is None:
+        typer.echo(ctx.get_help())
