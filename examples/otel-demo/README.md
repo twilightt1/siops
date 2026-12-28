@@ -1,0 +1,53 @@
+# Capture a cart incident from the local OpenTelemetry Demo
+
+This example runs the frontend, cart, Valkey, flag service and Collector from OpenTelemetry Demo 3.2.0. The Collector retains metrics, logs and traces as OTLP JSON Lines. Compose publishes only the storefront, on loopback. The demo uses a fresh local flag configuration and does not require a model or an API key. Docker Compose 2.24.4 or later is required for the overlay directives.
+
+From the SIOps checkout, run the following in one shell.
+
+```sh
+uv sync --locked --extra lab --python 3.12
+siops_repo="$PWD"
+siops_run=$(mktemp -d)
+git clone --depth 1 --branch 3.2.0 \
+  https://github.com/open-telemetry/opentelemetry-demo.git "$siops_run/upstream"
+mkdir "$siops_run/otlp" "$siops_run/flags"
+cp "$siops_run/upstream/src/flagd/demo.flagd.json" "$siops_run/flags/"
+export DEMO_VERSION=3.2.0
+export SIOPS_OTLP_DIR="$siops_run/otlp" SIOPS_FLAG_DIR="$siops_run/flags"
+export SIOPS_COLLECTOR_CONFIG="$siops_repo/examples/otel-demo/collector.yaml"
+export SIOPS_UID="$(id -u)" SIOPS_GID="$(id -g)"
+
+siops_compose() {
+  docker compose -p siops-otel-demo --env-file "$siops_run/upstream/.env" \
+    -f "$siops_run/upstream/compose.yaml" \
+    -f "$siops_repo/examples/otel-demo/compose.siops.yaml" "$@"
+}
+
+siops_compose up -d --no-build --wait frontend
+uv run --no-sync python examples/otel-demo/run_cart_incident.py \
+  --flags "$SIOPS_FLAG_DIR" --output "$siops_run/incident"
+```
+
+The workload sends successful requests to the local fixture before enabling the built-in cart failure flag. The first observed HTTP 5xx defines the alert timestamp. The script restores the flag and writes public timestamps to `alert.json`. Evaluator-only fields and probe statuses are stored under `incident/evaluator/`. A missing 5xx fails the scenario.
+
+Allow the Collector to flush its files, then capture and investigate the alert window.
+
+```sh
+sleep 5
+siops_alert="$siops_run/incident/alert.json"
+uv run --no-sync siops capture "$SIOPS_OTLP_DIR" "$siops_run/bundle" \
+  --incident-id live-001 \
+  --start "$(jq -r '.start' "$siops_alert")" \
+  --end "$(jq -r '.end' "$siops_alert")"
+uv run --no-sync siops inspect "$siops_run/bundle"
+uv run --no-sync siops investigate "$siops_run/bundle" --ranker graph
+uv run --no-sync siops agent "$siops_run/bundle" \
+  --evidence-dir "$siops_run/evidence" > "$siops_run/prediction.json"
+siops_compose down
+```
+
+The bundle is independent of the demo stack. Repeat `siops inspect` or `siops agent` on the same path after shutdown. Inspect the evaluator record separately when scoring the saved prediction.
+
+For other local Collector instances, export uncompressed OTLP JSON Lines into `metrics.jsonl`, `logs.jsonl`, and `traces.jsonl`. Capture accepts absent signals and uses `service.name` for identity, with namespace and environment when supplied. Numeric gauge and sum points use the original values. Histogram means are exposed as separate `.mean` metrics when both sum and count are defined. The reader includes records whose event timestamps fall inside the half-open UTC window and ignores the unfinished trailing batch of a file. Use short-lived capture directories. Each signal file is limited to 64 MiB and each batch to 8 MiB.
+
+The source and bundle contain telemetry from local demo requests. Review telemetry and evidence before sharing either directory. For reference, see [OpenTelemetry Demo feature flags](https://opentelemetry.io/docs/demo/feature-flags/) and the [Collector file exporter](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/exporter/fileexporter/README.md).

@@ -1,15 +1,21 @@
 # SIOps
 
-SIOps is a Python project for root cause analysis of microservice incidents. The initial package provides an installable command-line entry point and a development workflow for Python 3.11 and 3.12.
+SIOps is a Python toolkit for root cause analysis of microservice incidents. It captures and replays metrics, logs and traces, ranks possible causes, and saves the evidence behind bounded investigations. It supports Python 3.11 and 3.12.
 
 ## Quick start
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run these commands from the repository root.
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run these commands from the repository root. The synthetic sample requires no model, external telemetry or API key.
 
 ```sh
-uv sync --locked --python 3.12
-uv run --no-sync siops --version
+uv sync --locked --extra lab --python 3.12
+sample_dir=$(mktemp -d)
+uv run --no-sync python examples/make_sample_bundle.py "$sample_dir/sample"
+uv run --no-sync siops inspect "$sample_dir/sample" --seed 4101
+uv run --no-sync siops investigate "$sample_dir/sample"
+uv run --no-sync siops agent "$sample_dir/sample" --evidence-dir "$sample_dir/evidence"
 ```
+
+To display zsh completions explicitly, run `_SIOPS_COMPLETE=source_zsh siops`.
 
 ## Development checks
 
@@ -24,6 +30,8 @@ uv build --python 3.12
 ```
 
 GitHub Actions runs these checks on Python 3.11 and 3.12. The source distribution includes the package and its smoke tests. Benchmark inputs and experiment recordings stay in the research workspace.
+
+See the [developer guide](docs/developer-guide.md) to implement a telemetry reader, detector or ranker.
 
 ## Read a local RCAEval case
 
@@ -69,5 +77,13 @@ uv run --extra lab --extra agent siops agent ./incident-0042 --policy coverage \
 ```
 
 The LangGraph workflow sends compact comparisons to the local model and checks every citation against stored observations. `--reasoner llm-only` uses the same observations with the detector's candidate ranking omitted. `--model-tokens` caps the model context and reported token usage. The workflow abstains when evidence or budget is insufficient.
+
+## Capture OpenTelemetry
+
+`siops capture` reads Collector OTLP JSON Lines exports over an explicit UTC observation window and writes a replayable Incident Bundle. See the [local OpenTelemetry Demo walkthrough](examples/otel-demo/README.md) for a cart failure, its alert, and the separate evaluator record.
+
+## Benchmarks
+
+See the [offline comparison with BARO](benchmarks/re2_ob_offline_rca.md), the [development policy comparison](benchmarks/re2_ob_agent_dev.md), and the [held-out robustness report](benchmarks/re2_ob_robustness.md).
 
 SIOps is available under the [Apache License, Version 2.0](LICENSE).

@@ -6,13 +6,15 @@ from typing import Annotated
 import typer
 
 from .agent import investigate_agent
+from .capture import capture_otlp
 from .inspect import inspect_bundle
 from .investigate import investigate_bundle
 
-app = typer.Typer(add_completion=False)
+app = typer.Typer()
 app.command("inspect")(inspect_bundle)
 app.command("investigate")(investigate_bundle)
 app.command("agent")(investigate_agent)
+app.command("capture")(capture_otlp)
 
 
 @app.callback(invoke_without_command=True)
