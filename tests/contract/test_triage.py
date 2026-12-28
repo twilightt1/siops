@@ -11,7 +11,8 @@ from siops.alerts import ProbeOutcome, detect_alerts
 from siops.cli import app
 from siops.telemetry import ServiceId, TraceQuery
 from siops.telemetry.replay import ReplayReader
-from siops.triage import TriageRun, triage_probes
+from siops.triage import TriageRun, TriageSession, triage_probes
+from siops.watch import WatchEvent, watch_probes
 
 _BASE = datetime(2026, 1, 1, tzinfo=UTC)
 _MONITOR = ServiceId(name="storefront")
@@ -188,3 +189,72 @@ def test_defers_partial_windows_and_keeps_zero_alert_control(tmp_path: Path) -> 
         window=timedelta(seconds=4),
     )
     assert missing.entries[0].status == "missing_telemetry"
+
+
+def test_watch_tails_only_complete_lines_and_publishes_updates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from siops import watch
+
+    probes = tmp_path / "probes.jsonl"
+    probes.write_text(_probe(0, 204).model_dump_json() + "\n", encoding="utf-8")
+    output = tmp_path / "watch"
+    events: list[WatchEvent] = []
+    ticks = 0.0
+    chunks = iter(
+        [
+            _probe(5, 500).model_dump_json(),
+            "\n" + _probe(6, 500).model_dump_json() + "\n",
+            _probe(8, 204).model_dump_json() + "\n",
+            _probe(10, 204).model_dump_json() + "\n",
+        ]
+    )
+
+    def sleep_and_append(seconds: float) -> None:
+        nonlocal ticks
+        if ticks < 2:
+            assert not events
+        with probes.open("a", encoding="utf-8") as handle:
+            handle.write(next(chunks, ""))
+        ticks += seconds
+
+    def emit(event: WatchEvent) -> None:
+        persisted = TriageRun.model_validate_json((output / "triage.json").read_bytes())
+        assert persisted.entries == (event.entry,)
+        events.append(event)
+
+    monkeypatch.setattr(watch, "monotonic", lambda: ticks)
+    monkeypatch.setattr(watch, "sleep", sleep_and_append)
+    result = watch_probes(
+        probes,
+        output,
+        TriageSession(tmp_path, window=timedelta(seconds=4)),
+        emit=emit,
+        settle=timedelta(0),
+        poll_interval=1,
+        idle_timeout=5,
+    )
+    assert [event.action for event in events] == ["opened", "recovered", "finished"]
+    assert events[0].entry.status == "waiting_for_window"
+    assert events[0].entry.alert.detected_at == _probe(6, 500).observed_at
+    assert events[-1].entry.status == "missing_telemetry"
+    assert result.entries == (events[-1].entry,)
+
+
+def test_session_waits_for_both_probe_coverage_and_collector_settling(
+    tmp_path: Path,
+) -> None:
+    session = TriageSession(tmp_path, window=timedelta(seconds=4))
+    for point in (_probe(0, 200), _probe(5, 500), _probe(6, 500), _probe(12, 200)):
+        session.observe(point)
+    horizon = _BASE + timedelta(seconds=10)
+    assert not list(
+        session.investigate_ready(
+            tmp_path, settled_through=horizon - timedelta(milliseconds=1)
+        )
+    )
+    assert (
+        list(session.investigate_ready(tmp_path, settled_through=horizon))[0].status
+        == "missing_telemetry"
+    )
+    assert not list(session.investigate_ready(tmp_path, settled_through=horizon))

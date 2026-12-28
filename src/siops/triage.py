@@ -13,7 +13,7 @@ from siops.adapters.otlp import OTLPFileReader
 from siops.agent.evidence import EvidenceStore
 from siops.agent.investigation import InvestigationReport, Investigator, Policy
 from siops.agent.tools import InvestigationTools
-from siops.alerts import Alert, ProbeOutcome, detect_alerts
+from siops.alerts import Alert, AlertDetector, ProbeOutcome
 from siops.telemetry import ServiceId, TimeWindow
 from siops.telemetry.models import TelemetryModel
 
@@ -50,15 +50,129 @@ class TriageRun(TelemetryModel):
     entries: tuple[TriageEntry, ...]
 
 
-def _track_outcomes(
-    outcomes: Iterable[ProbeOutcome],
-    bounds: dict[ServiceId, tuple[datetime, datetime]],
-) -> Iterable[ProbeOutcome]:
-    for outcome in outcomes:
+class TriageSession:
+    """An incremental alert ledger shared by file replay and the watcher."""
+
+    def __init__(
+        self,
+        telemetry: Path,
+        *,
+        failures: int = 2,
+        recoveries: int = 2,
+        max_gap: timedelta = timedelta(seconds=10),
+        window: timedelta = timedelta(seconds=30),
+        max_queries: int = 5,
+        timeout: float = 30,
+    ) -> None:
+        if (
+            window <= timedelta(0)
+            or max_queries < 1
+            or not isfinite(timeout)
+            or timeout <= 0
+        ):
+            raise ValueError("window, timeout and query budget must be positive")
+        self._detector = AlertDetector(failures, recoveries, max_gap)
+        self._options = TriageRun(
+            failures=failures,
+            recoveries=recoveries,
+            max_gap_seconds=max_gap.total_seconds(),
+            window_seconds=window.total_seconds(),
+            max_queries=max_queries,
+            timeout_seconds=timeout,
+            entries=(),
+        )
+        self._window = window
+        self._telemetry = telemetry
+        self._bounds: dict[ServiceId, tuple[datetime, datetime]] = {}
+        self._entries: list[TriageEntry] = []
+        self._waiting: set[int] = set()
+
+    def observe(
+        self, outcome: ProbeOutcome
+    ) -> tuple[Literal["opened", "recovered"], TriageEntry] | None:
+        change = self._detector.observe(outcome)
         stamp = outcome.observed_at
-        first, _ = bounds.get(outcome.service, (stamp, stamp))
-        bounds[outcome.service] = (first, stamp)
-        yield outcome
+        first, _ = self._bounds.get(outcome.service, (stamp, stamp))
+        self._bounds[outcome.service] = (first, stamp)
+        if change is None:
+            return None
+        index, alert = change
+        if alert.recovered_at is not None:
+            updated = self._entries[index].model_copy(update={"alert": alert})
+            self._entries[index] = updated
+            return "recovered", updated
+        start, end = alert.detected_at - self._window, alert.detected_at + self._window
+        entry = TriageEntry(
+            incident_id=f"alert-{index + 1:04d}",
+            alert=alert,
+            window=TimeWindow(start=start, end=end),
+            status="insufficient_history" if first > start else "waiting_for_window",
+        )
+        self._entries.append(entry)
+        if entry.status == "waiting_for_window":
+            self._waiting.add(index)
+        return "opened", entry
+
+    def investigate_ready(
+        self, destination: Path, *, settled_through: datetime | None = None
+    ) -> Iterable[TriageEntry]:
+        """Publish incidents whose monitor and optional settling horizon cover the window."""
+        for index in sorted(self._waiting):
+            entry = self._entries[index]
+            _, last = self._bounds[entry.alert.service]
+            if last < entry.window.end or (
+                settled_through is not None and settled_through < entry.window.end
+            ):
+                continue
+            closed = self._investigate(entry, destination)
+            self._entries[index] = closed
+            self._waiting.remove(index)
+            yield closed
+
+    def _investigate(self, entry: TriageEntry, destination: Path) -> TriageEntry:
+        pivot = entry.alert.detected_at
+        reader = OTLPFileReader(
+            self._telemetry,
+            incident_id=entry.incident_id,
+            window=entry.window,
+            completed_spans_only=True,
+        )
+        services = reader.get_services().records
+        if not services:
+            return entry.model_copy(update={"status": "missing_telemetry"})
+        with TemporaryDirectory(prefix=".incident-", dir=destination) as temporary:
+            case = Path(temporary) / "incident"
+            case.mkdir()
+            reader.export_bundle(case / "bundle")
+            tools = InvestigationTools(
+                reader,
+                reader.incident,
+                services,
+                EvidenceStore(case / "evidence"),
+                max_queries=self._options.max_queries,
+                timeout_seconds=self._options.timeout_seconds,
+                as_of=entry.window.end,
+            )
+            result = Investigator(Policy.FIXED).run(
+                tools,
+                services,
+                reference=TimeWindow(start=entry.window.start, end=pivot),
+                incident=TimeWindow(start=pivot, end=entry.window.end),
+            )
+            case.rename(destination / entry.incident_id)
+        return entry.model_copy(
+            update={"status": "investigated", "investigation": result}
+        )
+
+    def publish(self, destination: Path) -> TriageRun:
+        summary = self._options.model_copy(update={"entries": tuple(self._entries)})
+        with TemporaryDirectory(prefix=".summary-", dir=destination) as temporary:
+            snapshot = Path(temporary) / "triage.json"
+            snapshot.write_text(
+                summary.model_dump_json(indent=2) + "\n", encoding="utf-8"
+            )
+            snapshot.replace(destination / "triage.json")
+        return summary
 
 
 def triage_probes(
@@ -73,95 +187,25 @@ def triage_probes(
     max_queries: int = 5,
     timeout: float = 30,
 ) -> TriageRun:
-    """Read probe completion times, then analyze bounded Collector snapshots.
-
-    Invoke after the Collector has flushed its batches. A probe monitor must
-    cover both sides of the alert for its incident window to be investigated.
-    """
+    """Replay recorded probe completions once Collector files have flushed."""
     if destination.exists() or destination.is_symlink():
         raise FileExistsError(destination)
-    if (
-        window <= timedelta(0)
-        or max_queries < 1
-        or not isfinite(timeout)
-        or timeout <= 0
-    ):
-        raise ValueError("window, timeout and query budget must be positive")
-    bounds: dict[ServiceId, tuple[datetime, datetime]] = {}
-    alerts = detect_alerts(
-        _track_outcomes(outcomes, bounds),
+    session = TriageSession(
+        telemetry,
         failures=failures,
         recoveries=recoveries,
         max_gap=max_gap,
+        window=window,
+        max_queries=max_queries,
+        timeout=timeout,
     )
-    entries = []
+    for outcome in outcomes:
+        session.observe(outcome)
     with TemporaryDirectory(prefix=".triage-", dir=destination.parent) as temporary:
         staging = Path(temporary) / "output"
         staging.mkdir()
-        for number, alert in enumerate(alerts, 1):
-            incident_id = f"alert-{number:04d}"
-            pivot = alert.detected_at
-            start, end = pivot - window, pivot + window
-            window_spec = TimeWindow(start=start, end=end)
-            first, last = bounds[alert.service]
-            entry = TriageEntry(
-                incident_id=incident_id,
-                alert=alert,
-                window=window_spec,
-                status="waiting_for_window",
-            )
-            if first > start:
-                entries.append(
-                    entry.model_copy(update={"status": "insufficient_history"})
-                )
-                continue
-            if last < end:
-                entries.append(entry)
-                continue
-            reader = OTLPFileReader(
-                telemetry,
-                incident_id=incident_id,
-                window=window_spec,
-                completed_spans_only=True,
-            )
-            services = reader.get_services().records
-            if not services:
-                entries.append(entry.model_copy(update={"status": "missing_telemetry"}))
-                continue
-            case = staging / incident_id
-            case.mkdir()
-            reader.export_bundle(case / "bundle")
-            tools = InvestigationTools(
-                reader,
-                reader.incident,
-                services,
-                EvidenceStore(case / "evidence"),
-                max_queries=max_queries,
-                timeout_seconds=timeout,
-                as_of=end,
-            )
-            result = Investigator(Policy.FIXED).run(
-                tools,
-                services,
-                reference=TimeWindow(start=start, end=pivot),
-                incident=TimeWindow(start=pivot, end=end),
-            )
-            entries.append(
-                entry.model_copy(
-                    update={"status": "investigated", "investigation": result}
-                )
-            )
-        output = TriageRun(
-            failures=failures,
-            recoveries=recoveries,
-            max_gap_seconds=max_gap.total_seconds(),
-            window_seconds=window.total_seconds(),
-            max_queries=max_queries,
-            timeout_seconds=timeout,
-            entries=tuple(entries),
-        )
-        (staging / "triage.json").write_text(
-            output.model_dump_json(indent=2) + "\n", encoding="utf-8"
-        )
+        for _ in session.investigate_ready(staging):
+            pass
+        summary = session.publish(staging)
         staging.rename(destination)
-    return output
+    return summary

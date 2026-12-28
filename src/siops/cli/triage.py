@@ -8,7 +8,8 @@ from typing import Annotated
 import typer
 
 from siops.alerts import ProbeOutcome
-from siops.triage import triage_probes
+from siops.triage import TriageSession, triage_probes
+from siops.watch import WatchEvent, watch_probes
 
 
 def _read_probes(path: Path) -> Iterator[ProbeOutcome]:
@@ -52,3 +53,50 @@ def triage_capture(
     except (OSError, ValueError) as error:
         raise typer.BadParameter(str(error)) from error
     typer.echo(result.model_dump_json(indent=2))
+
+
+def watch_capture(
+    probes: Annotated[Path, typer.Argument(exists=True, dir_okay=False, readable=True)],
+    telemetry: Annotated[Path, typer.Argument(exists=True, file_okay=False)],
+    output: Annotated[
+        Path, typer.Argument(help="New directory for live incident output.")
+    ],
+    failures: Annotated[int, typer.Option(min=1)] = 2,
+    recoveries: Annotated[int, typer.Option(min=1)] = 2,
+    max_gap_seconds: Annotated[int, typer.Option(min=1)] = 10,
+    window_seconds: Annotated[int, typer.Option(min=1)] = 30,
+    queries: Annotated[int, typer.Option(min=1)] = 5,
+    timeout: Annotated[float, typer.Option(min=0.01)] = 30,
+    settle_seconds: Annotated[float, typer.Option(min=0)] = 5,
+    idle_timeout: Annotated[float | None, typer.Option(min=0.1)] = None,
+) -> None:
+    """Follow appended probe outcomes and emit alert and investigation events."""
+    try:
+
+        def emit(event: WatchEvent) -> None:
+            typer.echo(event.model_dump_json())
+
+        watch_probes(
+            probes,
+            output,
+            TriageSession(
+                telemetry,
+                failures=failures,
+                recoveries=recoveries,
+                max_gap=timedelta(seconds=max_gap_seconds),
+                window=timedelta(seconds=window_seconds),
+                max_queries=queries,
+                timeout=timeout,
+            ),
+            emit=emit,
+            settle=timedelta(seconds=settle_seconds),
+            idle_timeout=idle_timeout,
+        )
+    except KeyboardInterrupt:
+        return
+    except ModuleNotFoundError as error:
+        if error.name != "pyarrow":
+            raise
+        raise typer.BadParameter("watch requires the SIOps[lab] extra") from error
+    except (OSError, OverflowError, ValueError) as error:
+        raise typer.BadParameter(str(error)) from error

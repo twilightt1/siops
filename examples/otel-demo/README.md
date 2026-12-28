@@ -63,3 +63,24 @@ uv run --locked --extra lab siops report "$siops_run/e2e/predictions/a/case-3/2"
 ```
 
 Open `incident-report.html` locally. Candidate links point to the saved query ledger and evidence checksums. Trace dependencies come from the replay bundle and may include spans outside the five evidence queries. The report omits raw log bodies and evaluator records.
+
+### Watch the incident as it happens
+
+With the local compose stack running, start the probe recorder and attach the watcher to its append-only log.
+
+```sh
+uv run --locked --extra lab python examples/otel-demo/record_probes.py \
+  --port "${siops_frontend##*:}" --flags "$SIOPS_FLAG_DIR" --scenario sustained \
+  --output "$siops_run/watch-probes" &
+recorder=$!
+until [ -s "$siops_run/watch-probes/probes.jsonl" ]; do
+  kill -0 "$recorder" 2>/dev/null || break
+  sleep 1
+done
+uv run --locked --extra lab siops watch "$siops_run/watch-probes/probes.jsonl" \
+  "$SIOPS_OTLP_DIR" "$siops_run/live-triage" --idle-timeout 8
+wait "$recorder"
+uv run --locked --extra lab siops report "$siops_run/live-triage" "$siops_run/live-report.html"
+```
+
+An `opened` event can arrive before the post-alert observations exist. The watcher records a `finished` event when the window has both probe coverage and enough wall time for the Collector to write its batch. `--settle-seconds` adjusts that wait. It is a time allowance, so a slow exporter can still leave telemetry missing. The probe log must stay on one local file without replacement or rotation. Restart into a fresh output directory to replay existing probe events. `--idle-timeout` exits after the producer stops. Windows still waiting at exit remain visible in the summary.
