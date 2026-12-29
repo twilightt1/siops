@@ -53,6 +53,8 @@ uv build --python 3.12
 
 GitHub Actions runs these checks on Python 3.11 and 3.12. The source distribution includes the SDK and CLI source, tests, synthetic examples, developer guide and lockfile.
 
+The [public release smoke workflow](.github/workflows/release-smoke.yml) checks the uploaded artifact hashes and reruns the installed demo on Linux, macOS, and Windows with Python 3.11 and 3.12.
+
 See the [developer guide](docs/developer-guide.md) to implement a telemetry reader, detector or ranker.
 
 To share results from another installation or benchmark run, use the [reproduction report form](https://github.com/twilightt1/siops/issues/new?template=reproduction.yml).

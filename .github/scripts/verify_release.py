@@ -1,0 +1,129 @@
+"""Exercise a public SIOps release from a separate Python environment."""
+
+import argparse
+import json
+import os
+import platform
+import re
+import subprocess
+import sys
+from hashlib import file_digest
+from pathlib import Path
+from shutil import copyfileobj
+from tempfile import TemporaryDirectory
+from urllib.request import urlopen
+
+RELEASES = "https://github.com/twilightt1/siops/releases/download"
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise RuntimeError(message)
+
+
+def download(url: str, destination: Path) -> None:
+    with urlopen(url, timeout=60) as response, destination.open("xb") as output:
+        copyfileobj(response, output)
+
+
+def verify_release(tag: str, destination: Path) -> None:
+    version = tag.removeprefix("v")
+    wheel = f"siops-{version}-py3-none-any.whl"
+    source = f"siops-{version}.tar.gz"
+    base_url = f"{RELEASES}/{tag}"
+    download(f"{base_url}/SHA256SUMS", destination / "SHA256SUMS")
+    checksums = {
+        name: digest
+        for digest, name in (
+            line.split(maxsplit=1)
+            for line in (destination / "SHA256SUMS")
+            .read_text(encoding="utf-8")
+            .splitlines()
+        )
+    }
+    for name in (wheel, source):
+        artifact = destination / name
+        download(f"{base_url}/{name}", artifact)
+        with artifact.open("rb") as stream:
+            digest = file_digest(stream, "sha256").hexdigest()
+        require(digest == checksums.get(name), f"Checksum mismatch for {name}")
+
+    # Use a new venv and work outside the source checkout.
+    environment = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in {"PYTHONPATH", "PYTHONHOME"}
+    }
+    environment["PYTHONNOUSERSITE"] = "1"
+    environment["PIP_DISABLE_PIP_VERSION_CHECK"] = "1"
+    venv = destination / "env"
+    subprocess.run(
+        [sys.executable, "-m", "venv", str(venv)],
+        cwd=destination,
+        env=environment,
+        check=True,
+    )
+    if os.name == "nt":
+        python, cli = venv / "Scripts/python.exe", venv / "Scripts/siops.exe"
+    else:
+        python, cli = venv / "bin/python", venv / "bin/siops"
+    subprocess.run(
+        [
+            str(python),
+            "-m",
+            "pip",
+            "install",
+            f"siops[telemetry] @ {(destination / wheel).as_uri()}",
+        ],
+        cwd=destination,
+        env=environment,
+        check=True,
+    )
+
+    def run(*args: str) -> str:
+        return subprocess.check_output(
+            [str(cli), *args], cwd=destination, env=environment, text=True
+        )
+
+    require(
+        run("--version").strip() == version, "The installed CLI has the wrong version"
+    )
+    run("demo", "siops-demo")
+    run("unpack", "siops-demo/incident.zip", "received")
+    evidence = json.loads(run("verify", "received"))
+    require(
+        evidence["status"] == "verified"
+        and evidence["queries"] == evidence["verified_queries"] == 5,
+        "The received incident did not verify all five queries",
+    )
+    replay = json.loads(run("replay", "received", "alert-0001", "replayed"))
+    require(
+        replay["status"] == "matched"
+        and replay["investigation"]["candidates"][0]["service"]["name"] == "inventory",
+        "The exported demo did not reproduce its inventory diagnosis",
+    )
+    report = (destination / "received/report.html").read_text(encoding="utf-8")
+    require(
+        "All observed edges (1)" in report,
+        "The exported report has no trace edge table",
+    )
+    print(
+        f"{tag} on {platform.system()} {platform.machine()}, Python {platform.python_version()}"
+    )
+    print(
+        "Wheel and sdist checksums matched. The published wheel reproduced all five demo queries."
+    )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("tag", help="Public SIOps release tag, for example v0.1.0a40.")
+    tag = parser.parse_args().tag
+    if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:(?:a|b|rc)[0-9]+)?", tag) is None:
+        parser.error("expected a SIOps version tag")
+    with TemporaryDirectory(prefix="siops-release-") as work:
+        verify_release(tag, Path(work))
+
+
+if __name__ == "__main__":
+    main()
