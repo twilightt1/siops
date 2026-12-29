@@ -10,7 +10,7 @@ import sys
 from collections.abc import Callable
 from hashlib import file_digest
 from pathlib import Path
-from shutil import copyfileobj
+from shutil import copyfile, copyfileobj
 from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 from zipfile import ZipFile
@@ -93,12 +93,19 @@ def verify_benchmark(run: Callable[..., str], destination: Path) -> None:
     )
 
 
-def verify_release(tag: str, destination: Path) -> None:
+def verify_release(
+    tag: str, destination: Path, *, distribution: Path | None = None
+) -> None:
     version = tag.removeprefix("v")
     wheel = f"siops-{version}-py3-none-any.whl"
     source = f"siops-{version}.tar.gz"
-    base_url = f"{RELEASES}/{tag}"
-    download(f"{base_url}/SHA256SUMS", destination / "SHA256SUMS")
+    if distribution is None:
+        base_url = f"{RELEASES}/{tag}"
+        for name in ("SHA256SUMS", wheel, source):
+            download(f"{base_url}/{name}", destination / name)
+    else:
+        for name in ("SHA256SUMS", wheel, source):
+            copyfile(distribution / name, destination / name)
     checksums = {
         name: digest
         for digest, name in (
@@ -110,7 +117,6 @@ def verify_release(tag: str, destination: Path) -> None:
     }
     for name in (wheel, source):
         artifact = destination / name
-        download(f"{base_url}/{name}", artifact)
         with artifact.open("rb") as stream:
             digest = file_digest(stream, "sha256").hexdigest()
         require(digest == checksums.get(name), f"Checksum mismatch for {name}")
@@ -227,12 +233,18 @@ def main() -> None:
     expected = os.environ.get("SIOPS_PYTHON_VERSION", actual)
     require(actual == expected, f"Expected Python {expected}, running {actual}")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("tag", help="Public SIOps release tag, for example v0.1.0a40.")
-    tag = parser.parse_args().tag
+    parser.add_argument("tag", help="SIOps release tag, for example v0.1.0a41.")
+    parser.add_argument(
+        "--dist-dir",
+        type=Path,
+        help="Check a local wheel, sdist and SHA256SUMS before publishing.",
+    )
+    arguments = parser.parse_args()
+    tag = arguments.tag
     if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:(?:a|b|rc)[0-9]+)?", tag) is None:
         parser.error("expected a SIOps version tag")
     with TemporaryDirectory(prefix="siops-release-") as work:
-        verify_release(tag, Path(work))
+        verify_release(tag, Path(work), distribution=arguments.dist_dir)
 
 
 if __name__ == "__main__":
