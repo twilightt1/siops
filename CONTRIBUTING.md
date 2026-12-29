@@ -1,6 +1,6 @@
 # Contribute to SIOps
 
-See the [code of conduct](CODE_OF_CONDUCT.md) for project discussions and the [roadmap](ROADMAP.md) for current priorities.
+See the [code of conduct](CODE_OF_CONDUCT.md) for project discussions.
 
 ## Report a reproducible problem
 
@@ -16,6 +16,12 @@ siops replay ./received alert-0001 ./replayed
 ```
 
 A successful verification reports five verified queries. The replay returns `matched` and ranks `inventory` first. If a step fails, stop at the first failure and include its error output in a [reproduction report](https://github.com/twilightt1/siops/issues/new?template=reproduction.yml). Include your OS, architecture, install command, exact failing command, and expected result.
+
+The OpenTelemetry replay CI job generates its own demo inputs. After
+`uv sync --locked --extra telemetry`, reproduce the check with
+`uv run --no-sync pytest -q tests/contract/test_replay_pipeline.py`.
+It tests alert thresholds, archive replay and benchmark scoring without
+downloading release fixtures.
 
 Use synthetic inputs or a public case ID. Leave private telemetry, credentials, evaluator labels, and research artifacts outside the issue and any pull request.
 

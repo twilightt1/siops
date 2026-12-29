@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0a42
+
+- Benchmark verification checks each query outcome and late count against the saved ledger.
+- Incident archive unpacking checks the total expanded size before extraction. The default is 1 GiB, configurable with `--max-bytes`.
+- The replay workflow generates a neutral fixture locally. It covers detection, archive replay, bounded evidence queries and scoring without historical release downloads.
+- Live Cart CI covers runtime changes on pull requests. Release smoke checks select published artifacts for workflow changes.
+
 ## 0.1.0a41
 
 - Added `siops benchmark verify` to check query artifacts and candidate citations using the prediction run directory.
