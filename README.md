@@ -2,7 +2,7 @@
 
 SIOps is a Python toolkit for root cause analysis of microservice incidents. It captures and replays metrics, logs and traces, ranks possible causes, and saves the evidence behind bounded investigations. It supports Python 3.11 and 3.12.
 
-See the [evaluation guide](EVALUATION.md) for benchmark protocols and results and the [research brief](RESEARCH.md) for prior work and open hypotheses.
+See the [evaluation guide](EVALUATION.md) for benchmark protocols and results.
 
 ## Install the alpha
 

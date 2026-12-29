@@ -1,6 +1,6 @@
 # Contribute to SIOps
 
-See the [code of conduct](CODE_OF_CONDUCT.md) for project discussions and the [roadmap](ROADMAP.md) for current priorities.
+See the [code of conduct](CODE_OF_CONDUCT.md) for project discussions.
 
 ## Report a reproducible problem
 

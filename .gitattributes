@@ -1,0 +1,5 @@
+# Exclude local planning documents from Git source archives.
+AGENTS.md export-ignore
+GOAL.md export-ignore
+RESEARCH.md export-ignore
+ROADMAP.md export-ignore
