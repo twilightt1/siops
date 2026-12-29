@@ -437,6 +437,23 @@ Export a separate seed when the condition contains several masks. A
 baseline evaluated against these answers still needs matching telemetry
 windows and an explicitly reported query budget for a fair comparison.
 
+## Run a live Cart demo
+
+With Bash, Git and Docker Compose 2.24.4 or later, run this from the SIOps checkout.
+
+```sh
+uv sync --locked --extra lab --python 3.12
+demo_dir=$(mktemp -d)
+git clone --depth 1 --branch 3.2.0 \
+  https://github.com/open-telemetry/opentelemetry-demo.git "$demo_dir/upstream"
+uv run --no-sync bash examples/otel-demo/live.sh \
+  "$demo_dir/upstream" "$demo_dir/cart-demo"
+```
+
+The script creates an isolated Compose project with a loopback storefront and records one Cart incident. It watches the probe stream, exports the completed alert, then stops the stack before verifying and replaying the ZIP. Open `$demo_dir/cart-demo/received/report.html`. The ZIP contains the report, bundle, and evidence. The source telemetry and the demo's expected cause stay in the output directory outside the ZIP.
+
+The [Live Cart demo workflow](.github/workflows/live-demo.yml) runs the same walkthrough on an Ubuntu runner when dispatched.
+
 ## Capture OpenTelemetry
 
 `siops capture` reads Collector OTLP JSON Lines exports over an explicit UTC observation window and writes a replayable Incident Bundle. See the [local OpenTelemetry Demo walkthrough](https://github.com/twilightt1/siops/blob/v0.1.0a8/examples/otel-demo/README.md) for a cart failure, its alert, and the separate evaluator record.

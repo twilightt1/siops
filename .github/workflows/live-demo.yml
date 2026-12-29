@@ -1,0 +1,33 @@
+name: Live Cart demo
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.5"
+          python-version: "3.12"
+      - name: Install locked dependencies
+        run: uv sync --locked --extra lab
+      - name: Check out OpenTelemetry Demo 3.2.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: open-telemetry/opentelemetry-demo
+          ref: a099e92e31106ccd7466378655365bcafbfd5ccf
+          path: otel-upstream
+          persist-credentials: false
+      - name: Capture, export, and replay the Cart incident
+        run: |
+          uv run --no-sync bash examples/otel-demo/live.sh \
+            ./otel-upstream "$RUNNER_TEMP/siops-live"
