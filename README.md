@@ -554,6 +554,10 @@ This command requires settings saved by SIOps v0.1.0a37 or later with a built-in
 
 The archive includes normalized telemetry and query responses as recorded, which can contain sensitive data. `siops unpack` checks every file against the included `SHA256SUMS`, verifies evidence citations against the saved ledger, and creates the output directory after the checks pass. `siops verify` can recheck evidence in that directory later. Follow the [security policy](SECURITY.md) when handling shared archives or reporting a security problem.
 
+`siops unpack` checks the total expanded file size before extracting. The
+default limit is 1 GiB. For a trusted larger archive, set `--max-bytes` to a
+byte budget that fits the available disk space.
+
 Use `siops export ./triage-run ./shared.zip --strip-content` to remove
 log bodies and severity text, replace span names, clear log query filters,
 and drop telemetry attributes except normalized trace status. It keeps
