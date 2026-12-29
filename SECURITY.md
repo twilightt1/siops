@@ -6,6 +6,10 @@ Use the [private vulnerability report form](https://github.com/twilightt1/siops/
 
 Include the SIOps version or commit, Python version, operating system, affected feature, and observed impact. Check the [latest published alpha](https://github.com/twilightt1/siops/releases) when practical. Use synthetic inputs to illustrate the issue and remove credentials, private telemetry, and evaluator data from attachments.
 
+## Handling live telemetry
+
+Use `--strip-content` with capture, triage, or watch when the normalized bundle and query evidence must exclude log bodies and free-form attributes. Apply the collector's redaction rules before writing its local exports. The optional model workflow sends compact comparison records to a model endpoint on loopback. [Content handling](README.md#strip-content-during-capture-and-investigation)
+
 ## Handling incident archives
 
 Incident ZIPs can retain metric names and values, service identities, timestamps, and trace identifiers even after content stripping. [Review the retained fields](README.md#export-and-replay-on-another-machine) before sharing an archive.

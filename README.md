@@ -2,14 +2,14 @@
 
 SIOps is a Python toolkit for root cause analysis of microservice incidents. It captures and replays metrics, logs and traces, ranks possible causes, and saves the evidence behind bounded investigations. It supports Python 3.11 and 3.12.
 
-The [research report](https://github.com/twilightt1/siops/blob/v0.1.0a8/docs/research-report.md) links the experiment protocols, benchmark results and limits.
+See the [evaluation guide](EVALUATION.md) for benchmark protocols and results and the [research brief](RESEARCH.md) for prior work and open hypotheses.
 
 ## Install the alpha
 
-From a Python 3.11 or 3.12 virtual environment, install the [release wheel](https://github.com/twilightt1/siops/releases/tag/v0.1.0a40) with the telemetry tools.
+From a Python 3.11 or 3.12 virtual environment, install the [release wheel](https://github.com/twilightt1/siops/releases/tag/v0.1.0a41) with the telemetry tools.
 
 ```sh
-python -m pip install 'siops[telemetry] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a40/siops-0.1.0a40-py3-none-any.whl'
+python -m pip install 'siops[telemetry] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a41/siops-0.1.0a41-py3-none-any.whl'
 siops --version
 siops demo ./siops-demo
 ```
@@ -55,7 +55,7 @@ GitHub Actions runs these checks on Python 3.11 and 3.12. The source distributio
 
 The [public release smoke workflow](.github/workflows/release-smoke.yml) checks the uploaded artifact hashes, rebuilds the wheel from the published source distribution, and compares package files, project metadata, and entry points. It also reruns the installed demo on Linux, macOS, and Windows with Python 3.11 and 3.12.
 
-See [Contributing](CONTRIBUTING.md) to reproduce a problem or prepare a change. The [architecture guide](docs/architecture.md) follows an incident from alert to replay. The [developer guide](docs/developer-guide.md) covers telemetry readers, detectors, rankers, and query schedulers.
+See [Contributing](CONTRIBUTING.md) to reproduce a problem or prepare a change. The [architecture guide](ARCHITECTURE.md) follows an incident from alert to replay. The [developer guide](docs/developer-guide.md) covers telemetry readers, detectors, rankers, and query schedulers.
 
 To share results from another installation or benchmark run, use the [reproduction report form](https://github.com/twilightt1/siops/issues/new?template=reproduction.yml).
 
@@ -389,6 +389,21 @@ A scheduler can inspect counts by reference and incident window, the
 latest event timestamp, and truncation for previously queried cells.
 Inspect these summaries when a successful response may contain only
 reference-period telemetry. See the [SDK guide](docs/developer-guide.md#query-scheduling).
+
+### Verify benchmark evidence
+
+SIOps 0.1.0a41 can check the agent query artifacts in a saved
+prediction run before scoring it.
+
+```sh
+siops benchmark verify ./benchmark-run
+```
+
+The command validates the ledger, verifies each saved response hash and its
+query metadata, and checks candidate citations against successful responses
+for the same service. It prints JSON and returns a nonzero status when a check
+fails. The input is the prediction directory. Snapshot arms are counted
+separately because they do not persist agent query artifacts.
 
 ### View benchmark results offline
 
