@@ -8,7 +8,6 @@ on:
       tag:
         description: Public SIOps release tag
         required: true
-        default: v0.1.0a40
         type: string
   push:
     branches: [main]
@@ -37,9 +36,18 @@ jobs:
           version: "0.13.5"
           enable-cache: false
           python-version: ${{ matrix.python-version }}
+      - name: Select the most recently published release for workflow changes
+        if: github.event_name == 'push'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName')
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+((a|b|rc)[0-9]+)?$ ]]
+          printf 'SIOPS_RELEASE_TAG=%s\n' "$tag" >> "$GITHUB_ENV"
       - name: Verify the public artifacts and run the installed demo
         shell: pwsh
         env:
-          SIOPS_RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag || 'v0.1.0a40' }}
+          SIOPS_RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag || env.SIOPS_RELEASE_TAG }}
           SIOPS_PYTHON_VERSION: ${{ matrix.python-version }}
         run: uv run --no-project --isolated --python "$env:SIOPS_PYTHON_VERSION" python .github/scripts/verify_release.py "$env:SIOPS_RELEASE_TAG"
