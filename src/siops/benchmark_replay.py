@@ -79,15 +79,7 @@ class _CountedReader:
 
     def cost(self, report: InvestigationReport | Investigation) -> QueryCost:
         if isinstance(report, InvestigationReport):
-            counts = Counter(call.status for call in report.calls)
-            return QueryCost(
-                ok=counts[Availability.OK],
-                empty=counts[Availability.EMPTY],
-                unavailable=counts[Availability.UNAVAILABLE],
-                errors=counts["error"],
-                late=sum(call.late for call in report.calls),
-                records=self._records,
-            )
+            return QueryCost.from_investigation(report, records=self._records)
         return QueryCost(
             ok=self._counts[Availability.OK],
             empty=self._counts[Availability.EMPTY],

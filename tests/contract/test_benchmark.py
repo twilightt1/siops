@@ -180,6 +180,17 @@ def test_verify_benchmark_checks_agent_artifacts_without_labels(
         "issues": [],
     }
 
+    ledger_path = run / "predictions.json"
+    original_ledger = ledger_path.read_bytes()
+    for cost in ({"ok": 0, "unavailable": 1}, {"late": 1}):
+        changed = json.loads(original_ledger)
+        changed["predictions"][0]["cost"].update(cost)
+        ledger_path.write_text(json.dumps(changed), encoding="utf-8")
+        failed = runner.invoke(app, args)
+        assert failed.exit_code == 1
+        assert "invalid benchmark prediction ledger" in failed.stderr
+    ledger_path.write_bytes(original_ledger)
+
     original = artifact.read_bytes()
     artifact.write_text("{}", encoding="utf-8")
     failed = runner.invoke(app, args)
