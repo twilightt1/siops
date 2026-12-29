@@ -135,8 +135,41 @@ score. The default substring is `error`.
 
 ## Benchmark replay
 
-Use the wheel with the `telemetry` extra from the quickstart. A snapshot arm that selects `isolation-forest` requires the `lab` extra. To try the pipeline
-with two real cases, fetch a small subset of the pinned [RCAEval Parquet
+Use the wheel with the `telemetry` extra from the quickstart. A snapshot arm that selects `isolation-forest` requires the `lab` extra.
+
+### Try the benchmark offline
+
+Use the `received` directory from [the installed quickstart](#install-the-alpha). Convert its bundled synthetic incident into a benchmark and replay it with fixed and adaptive policies.
+
+```sh
+siops benchmark prepare-triage ./prepared ./received
+siops benchmark predict ./prepared/benchmark.json ./prepared/bundles ./benchmark-run
+```
+
+The demo generates an inventory fault. Save the following as `label_demo.py` in the same working directory to assign that known cause to the opaque case ID.
+
+```python
+import json
+from pathlib import Path
+
+evaluator = Path("prepared/evaluator")
+mapping = json.loads((evaluator / "case-map.json").read_text(encoding="utf-8"))
+case_id = mapping["cases"][0]["id"]
+labels = {"cases": [{"id": case_id, "services": [{"name": "inventory"}]}]}
+(evaluator / "demo-labels.json").write_text(json.dumps(labels), encoding="utf-8")
+```
+
+```sh
+python label_demo.py
+siops benchmark score ./benchmark-run/predictions.json ./prepared/evaluator/demo-labels.json > scores.json
+siops benchmark report ./scores.json ./benchmark.html
+```
+
+Open `benchmark.html` to see both policies under full telemetry and the seeded 30% mask. The full-telemetry rows should rank `inventory` first. The predictor needs only `benchmark.json` and `bundles/`. Keep the evaluator directory with the scorer.
+
+### Prepare RCAEval cases
+
+To try the pipeline with two real cases, fetch a small subset of the pinned [RCAEval Parquet
 source](https://huggingface.co/datasets/phamquiluan/RCAEval/tree/8b6c06a7a15bcecdbf70b611a13b789c5925dc17).
 
 ```sh

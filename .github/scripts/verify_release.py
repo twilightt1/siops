@@ -7,6 +7,7 @@ import platform
 import re
 import subprocess
 import sys
+from collections.abc import Callable
 from hashlib import file_digest
 from pathlib import Path
 from shutil import copyfileobj
@@ -37,6 +38,59 @@ def wheel_payload(path: Path) -> dict[str, bytes]:
             if not member.is_dir()
             and not member.filename.endswith((".dist-info/WHEEL", ".dist-info/RECORD"))
         }
+
+
+def verify_benchmark(run: Callable[..., str], destination: Path) -> None:
+    run("benchmark", "prepare-triage", "prepared", "received")
+    evaluator = destination / "evaluator"
+    (destination / "prepared/evaluator").rename(evaluator)
+    mapping = json.loads((evaluator / "case-map.json").read_text(encoding="utf-8"))
+    require(len(mapping["cases"]) == 1, "Expected a single packaged demo incident")
+    run(
+        "benchmark",
+        "predict",
+        "prepared/benchmark.json",
+        "prepared/bundles",
+        "benchmark-run",
+    )
+
+    case_id = mapping["cases"][0]["id"]
+    labels = {"cases": [{"id": case_id, "services": [{"name": "inventory"}]}]}
+    (evaluator / "labels.json").write_text(json.dumps(labels), encoding="utf-8")
+    scores = run(
+        "benchmark",
+        "score",
+        "benchmark-run/predictions.json",
+        "evaluator/labels.json",
+    )
+    summaries = json.loads(scores)["summaries"]
+    arms_and_conditions = {(row["arm"], row["condition"]) for row in summaries}
+    require(
+        len(summaries) == 4
+        and arms_and_conditions
+        == {
+            ("fixed", "full"),
+            ("adaptive", "full"),
+            ("fixed", "mask30"),
+            ("adaptive", "mask30"),
+        },
+        "Expected both policies under full telemetry and the demo mask",
+    )
+    require(
+        all(
+            row["top1"] == row["mrr"] == 1 and row["queries"] == 5
+            for row in summaries
+            if row["condition"] == "full"
+        ),
+        "The full-telemetry demo did not reproduce the known inventory result",
+    )
+    (destination / "scores.json").write_text(scores, encoding="utf-8")
+    run("benchmark", "report", "scores.json", "benchmark.html")
+    report = (destination / "benchmark.html").read_text(encoding="utf-8")
+    require(
+        "Operational Top-1" in report and 'id="condition-mask30"' in report,
+        "The portable benchmark report lacks its quality or masked replay section",
+    )
 
 
 def verify_release(tag: str, destination: Path) -> None:
@@ -157,13 +211,14 @@ def verify_release(tag: str, destination: Path) -> None:
         and "Verified" in regenerated,
         "The regenerated report lacks the inventory evidence or trace dependencies",
     )
+    verify_benchmark(run, destination)
     print(
         f"{tag} on {platform.system()} {platform.machine()}, Python {platform.python_version()}"
     )
     print(
         "Wheel and sdist checksums matched. The rebuilt wheel has the same package "
         "files and project metadata. The published wheel reproduced all five demo "
-        "queries and regenerated the incident report."
+        "queries, regenerated the incident report, and ran the offline benchmark."
     )
 
 
