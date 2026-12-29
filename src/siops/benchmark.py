@@ -149,6 +149,19 @@ class QueryCost(TelemetryModel):
     records: Count = 0
     late: Count = 0
 
+    @classmethod
+    def from_investigation(cls, report: InvestigationReport, *, records: int) -> Self:
+        """Count the audited query outcomes and include the reader's record total."""
+        counts = Counter(call.status for call in report.calls)
+        return cls(
+            ok=counts[Availability.OK],
+            empty=counts[Availability.EMPTY],
+            unavailable=counts[Availability.UNAVAILABLE],
+            errors=counts["error"],
+            records=records,
+            late=sum(call.late for call in report.calls),
+        )
+
     @property
     def queries(self) -> int:
         return self.ok + self.empty + self.unavailable + self.errors
@@ -170,7 +183,10 @@ class Prediction(TelemetryModel):
         if len(set(services)) != len(services):
             raise ValueError("a prediction must rank each service at most once")
         if isinstance(self.report, InvestigationReport):
-            if self.cost.queries != len(self.report.calls):
+            audited_cost = type(self.cost).from_investigation(
+                self.report, records=self.cost.records
+            )
+            if self.cost != audited_cost:
                 raise ValueError("agent query cost must match the call audit")
             if not self.report.abstained and not services:
                 raise ValueError("a non-abstaining agent must rank a service")
