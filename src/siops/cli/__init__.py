@@ -16,6 +16,7 @@ from .probe import record_http_probes
 from .replay import replay_alert
 from .report import report_triage
 from .triage import triage_capture, watch_capture
+from .unpack import unpack_run
 from .verify import verify_run
 
 app = typer.Typer()
@@ -32,6 +33,7 @@ app.command("report")(report_triage)
 app.command("replay")(replay_alert)
 app.command("verify")(verify_run)
 app.command("export")(export_run)
+app.command("unpack")(unpack_run)
 
 
 @app.callback(invoke_without_command=True)

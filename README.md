@@ -6,10 +6,10 @@ The [research report](https://github.com/twilightt1/siops/blob/v0.1.0a8/docs/res
 
 ## Install the alpha
 
-From a Python 3.11 or 3.12 virtual environment, install the [release wheel](https://github.com/twilightt1/siops/releases/tag/v0.1.0a37) with the telemetry tools.
+From a Python 3.11 or 3.12 virtual environment, install the [release wheel](https://github.com/twilightt1/siops/releases/tag/v0.1.0a38) with the telemetry tools.
 
 ```sh
-python -m pip install 'siops[lab] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a37/siops-0.1.0a37-py3-none-any.whl'
+python -m pip install 'siops[lab] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a38/siops-0.1.0a38-py3-none-any.whl'
 siops --version
 siops demo ./siops-demo
 ```
@@ -19,8 +19,7 @@ The demo runs offline and uses synthetic probes and OTLP metrics, logs and trace
 The demo also saves `./siops-demo/incident.zip` with the report, verified evidence and the replay bundle. Unpack it on the same or another machine with SIOps installed.
 
 ```sh
-python -m zipfile -e ./siops-demo/incident.zip ./received
-siops verify ./received
+siops unpack ./siops-demo/incident.zip ./received
 siops inspect ./received/alert-0001/bundle
 siops replay ./received alert-0001 ./replayed
 ```
@@ -472,8 +471,7 @@ capture. For a saved Parquet source use
 
 ```sh
 uv run --extra lab siops export ./triage-run ./incident.zip
-unzip ./incident.zip -d ./received
-uv run siops verify ./received
+uv run siops unpack ./incident.zip ./received
 uv run --extra lab siops inspect ./received/alert-0001/bundle
 uv run --extra lab siops replay ./received alert-0001 ./replayed
 ```
@@ -482,7 +480,7 @@ Open `received/report.html` in a browser. The `replay` command reruns a saved al
 
 This command requires settings saved by SIOps v0.1.0a37 or later with a built-in deterministic policy. Use `siops agent` on the exported bundle to run a new investigation with older captures or outputs transformed by `export --strip-content`.
 
-The archive includes normalized telemetry and query responses as recorded, which can contain sensitive data. It packages the referenced evidence and bundle files, and it includes `SHA256SUMS` for checking the extracted files.
+The archive includes normalized telemetry and query responses as recorded, which can contain sensitive data. `siops unpack` checks every file against the included `SHA256SUMS`, verifies evidence citations against the saved ledger, and creates the output directory after the checks pass. `siops verify` can recheck evidence in that directory later.
 
 Use `siops export ./triage-run ./shared.zip --strip-content` to remove
 log bodies and severity text, replace span names, clear log query filters,

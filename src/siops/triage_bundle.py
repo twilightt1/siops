@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable
 from pathlib import Path
+from re import fullmatch
 from shutil import copyfile
 
 from siops.telemetry import Incident
@@ -20,6 +21,29 @@ def bundle_data_files(incident: Incident) -> Iterable[str]:
         yield f"{signal.value}.parquet"
 
 
+def read_alert_manifest(manifest: Path, entry: TriageEntry) -> Incident:
+    incident = Incident.model_validate_json(manifest.read_bytes())
+    if (
+        incident.incident_id != entry.incident_id
+        or incident.observation_start != entry.window.start
+        or incident.observation_end != entry.window.end
+    ):
+        raise ValueError(f"bundle does not match the alert window: {entry.incident_id}")
+    return incident
+
+
+def evidence_filenames(entry: TriageEntry) -> Iterable[str]:
+    if entry.investigation is None:
+        return
+    refs = {
+        call.evidence.artifact_id for call in entry.investigation.calls if call.evidence
+    }
+    for artifact_id in sorted(refs):
+        if fullmatch(r"[a-f0-9]{64}", artifact_id) is None:
+            raise ValueError(f"invalid evidence reference: {entry.incident_id}")
+        yield f"{artifact_id}.json"
+
+
 def copy_alert_bundle(
     run_dir: Path, destination: Path, entry: TriageEntry, *, strip_content: bool = False
 ) -> Incident:
@@ -31,13 +55,7 @@ def copy_alert_bundle(
     destination.mkdir(parents=True)
     manifest = destination / "manifest.json"
     copy_local_file(bundle / manifest.name, manifest)
-    incident = Incident.model_validate_json(manifest.read_bytes())
-    if (
-        incident.incident_id != entry.incident_id
-        or incident.observation_start != entry.window.start
-        or incident.observation_end != entry.window.end
-    ):
-        raise ValueError(f"bundle does not match the alert window: {entry.incident_id}")
+    incident = read_alert_manifest(manifest, entry)
     if strip_content:
         incident = incident.model_copy(update={"content_profile": "strip-content"})
         manifest.write_text(incident.model_dump_json(indent=2) + "\n", encoding="utf-8")

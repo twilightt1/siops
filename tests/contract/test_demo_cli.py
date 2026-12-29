@@ -29,7 +29,10 @@ def test_demo_shares_a_verified_replay(tmp_path: Path) -> None:
     with ZipFile(output / "incident.zip") as archive:
         assert {"report.html", "SHA256SUMS", "triage.json"} <= set(archive.namelist())
         assert all("evaluator" not in name for name in archive.namelist())
-        archive.extractall(received)
+    unpack = runner.invoke(app, ["unpack", str(output / "incident.zip"), str(received)])
+    assert unpack.exit_code == 0, unpack.output
+    again = runner.invoke(app, ["unpack", str(output / "incident.zip"), str(received)])
+    assert again.exit_code == 2
     check = runner.invoke(app, ["verify", str(received)])
     assert check.exit_code == 0, check.output
     verified = json.loads(check.stdout)

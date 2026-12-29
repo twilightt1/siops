@@ -352,7 +352,8 @@ def test_stripped_archive_removes_content_and_keeps_verifiable_replay(
         for row in zipped.read("SHA256SUMS").decode().splitlines():
             digest, name = row.split("  ", 1)
             assert sha256(zipped.read(name)).hexdigest() == digest
-        zipped.extractall(extracted)
+    unpacked = runner.invoke(app, ["unpack", str(archive), str(extracted)])
+    assert unpacked.exit_code == 0, unpacked.output
     verified = runner.invoke(app, ["verify", str(extracted)])
     assert verified.exit_code == 0, verified.output
     assert json.loads(verified.stdout)["verified_queries"] == 3

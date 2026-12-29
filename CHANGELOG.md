@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0a38
+
+- Added `siops unpack` to check ZIP contents against the saved hashes and triage ledger before making the report, evidence, and replay bundles available.
+
 ## 0.1.0a37
 
 - Added `siops replay` to rerun a saved deterministic triage or watch alert with its recorded settings and compare its queries, evidence, and ranking with the original report.

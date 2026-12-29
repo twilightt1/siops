@@ -81,7 +81,7 @@ jobs:
             demo_run=(uv run --no-project --isolated --python "$PYTHON_VERSION" --with "$GITHUB_WORKSPACE"/dist/*.whl --with "siops[lab]")
             "${demo_run[@]}" siops demo ./example
             jq -e '.entries | length == 1 and .[0].investigation.candidates[0].service.name == "inventory"' ./example/triage/triage.json
-            "${demo_run[@]}" python -m zipfile -e ./example/incident.zip ./received
+            "${demo_run[@]}" siops unpack ./example/incident.zip ./received
             "${demo_run[@]}" siops verify ./received > verified.json
             jq -e '.status == "verified" and .queries == 5 and .verified_queries == 5' verified.json
             "${demo_run[@]}" siops replay ./received alert-0001 ./replayed > replay.json
@@ -175,7 +175,7 @@ jobs:
           "${wheel_run[@]}" siops report "$sample_dir/watch" "$sample_dir/watch.html"
           [[ $(<"$sample_dir/watch.html") == *"No alerts detected"* ]]
           "${wheel_run[@]}" siops export "$sample_dir/watch" "$sample_dir/watch.zip"
-          "${wheel_run[@]}" python -m zipfile -e "$sample_dir/watch.zip" "$sample_dir/received"
+          "${wheel_run[@]}" siops unpack "$sample_dir/watch.zip" "$sample_dir/received"
           (cd "$sample_dir/received" && sha256sum -c SHA256SUMS)
           "${wheel_run[@]}" siops verify "$sample_dir/received" > "$sample_dir/received.json"
           jq -e '.status == "verified"' "$sample_dir/received.json"

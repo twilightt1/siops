@@ -3,14 +3,13 @@
 from hashlib import file_digest
 from os import link
 from pathlib import Path
-from re import fullmatch
 from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from siops.export_evidence import strip_evidence_content
 from siops.report import render_triage_report
 from siops.triage import TriageEntry
-from siops.triage_bundle import copy_alert_bundle, copy_local_file
+from siops.triage_bundle import copy_alert_bundle, copy_local_file, evidence_filenames
 from siops.verification import read_triage_run, verify_triage_evidence
 
 
@@ -42,11 +41,7 @@ def _copy_incident(
             }
         )
     saved_evidence.mkdir()
-    refs = {call.evidence.artifact_id for call in report.calls if call.evidence}
-    for artifact_id in sorted(refs):
-        if fullmatch(r"[a-f0-9]{64}", artifact_id) is None:
-            raise ValueError(f"invalid evidence reference: {entry.incident_id}")
-        name = f"{artifact_id}.json"
+    for name in evidence_filenames(entry):
         copy_local_file(evidence / name, saved_evidence / name)
     return entry
 
