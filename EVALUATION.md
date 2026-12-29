@@ -45,6 +45,5 @@ their query and service. Use labelled causes or adjudicated claims for
 evidential correctness.
 
 Report repeated masks within each incident and uncertainty over independent
-service–fault groups. Cross-application transfer remains an open question for the published RE2-OB and lab results. A matched graph-informed policy
-comparison and evaluation on a fresh application remain part of the
-[confirmation study](RESEARCH.md#proposed-confirmation-study).
+service–fault groups. Cross-application transfer remains an open question for
+the published RE2-OB and lab results.
