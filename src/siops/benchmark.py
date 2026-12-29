@@ -42,6 +42,7 @@ class ReplayCondition(TelemetryModel):
     drop: tuple[Signal, ...] = ()
     queries: Count | None = None
     mask_mode: MaskMode = MaskMode.CELLS
+    delay_seconds: dict[Signal, Count] = Field(default_factory=dict)
 
     def query_budget(self, default: int) -> int:
         return default if self.queries is None else self.queries
@@ -55,6 +56,8 @@ class ReplayCondition(TelemetryModel):
             values.pop("queries", None)
         if self.mask_mode is MaskMode.CELLS:
             values.pop("mask_mode", None)
+        if not self.delay_seconds:
+            values.pop("delay_seconds", None)
         return values
 
     @model_validator(mode="after")

@@ -1,8 +1,9 @@
 """Query a local incident bundle through DuckDB."""
 
 import json
-from collections.abc import Iterable
-from datetime import UTC, datetime
+from collections.abc import Iterable, Mapping
+from copy import copy
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import duckdb
@@ -30,14 +31,14 @@ class ReplayReader:
         self.incident = incident
         self._masked: dict[Signal, tuple[ServiceId, ...]] = {}
         self._dropped: frozenset[Signal] = frozenset()
+        self._delays: dict[Signal, int] = {}
         self._service_count = 0
         if as_of is not None and as_of.utcoffset() is None:
             raise ValueError("as_of must be timezone-aware")
-        self._end = (
-            incident.observation_end
-            if as_of is None
-            else min(incident.observation_end, as_of.astimezone(UTC))
+        self._as_of = (
+            incident.observation_end if as_of is None else as_of.astimezone(UTC)
         )
+        self._end = min(incident.observation_end, self._as_of)
 
     @classmethod
     def from_bundle(
@@ -70,8 +71,7 @@ class ReplayReader:
             percent=percent,
             mode=mode,
         )
-        variant = ReplayReader(self._directory, self.incident, as_of=self._end)
-        variant._dropped = self._dropped
+        variant = copy(self)
         variant._service_count = len(set(inventory.records))
         variant._masked = {
             signal: tuple(
@@ -83,11 +83,37 @@ class ReplayReader:
 
     def with_dropped_signals(self, signals: Iterable[Signal]) -> "ReplayReader":
         """Disable whole modalities while preserving the inventory and cutoff."""
-        variant = ReplayReader(self._directory, self.incident, as_of=self._end)
+        variant = copy(self)
         variant._dropped = self._dropped.union(signals)
-        variant._masked = self._masked.copy()
-        variant._service_count = self._service_count
         return variant
+
+    def with_delayed_telemetry(
+        self, delay_seconds: Mapping[Signal, int]
+    ) -> "ReplayReader":
+        """Replace per-signal delays while preserving the mask, inventory and clock.
+
+        A record arrives its configured delay after its event timestamp (span
+        start for traces). Only arrivals strictly before as_of are visible.
+        """
+        delays = {}
+        for signal, seconds in delay_seconds.items():
+            if type(seconds) is not int or seconds < 0:
+                raise ValueError("telemetry delays must be nonnegative integer seconds")
+            delays[Signal(signal)] = seconds
+        variant = copy(self)
+        variant._delays = delays
+        return variant
+
+    def _visible_end(self, start: datetime, signal: Signal) -> datetime:
+        delay = self._delays.get(signal, 0)
+        if delay == 0 or start >= self._end:
+            return self._end
+        # Check the range before subtracting so large delays and UTC year 1
+        # can yield an empty window without overflowing datetime.
+        elapsed = self._as_of - start
+        if delay > elapsed.days * 86_400 + elapsed.seconds:
+            return start
+        return min(self._end, self._as_of - timedelta(seconds=delay))
 
     def query_metrics(self, request: MetricQuery) -> QueryResult[MetricPoint]:
         return self._query(
@@ -154,7 +180,7 @@ class ReplayReader:
                 status=Availability.UNAVAILABLE, source=self.incident.source
             )
         start = max(window.start, self.incident.observation_start)
-        end = min(window.end, self._end)
+        end = min(window.end, self._visible_end(start, signal))
         if start >= end:
             return result_type(status=Availability.EMPTY, source=self.incident.source)
 

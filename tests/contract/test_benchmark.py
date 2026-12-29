@@ -220,6 +220,71 @@ def test_query_budget_overrides_preserve_mask_and_enforce_caps(
     assert invalid.exit_code == 1 and "invalid agent report" in invalid.stderr
 
 
+def test_delayed_benchmark_and_cli_share_the_same_reader_clock(
+    tmp_path: Path, benchmark_bundles: Path
+) -> None:
+    manifest = {
+        "cases": [{"id": "case-001"}],
+        "conditions": [
+            {"name": "full"},
+            {"name": "delayed", "delay_seconds": {"metrics": 12}},
+        ],
+        "arms": [{"name": "fixed", "mode": "agent", "priorities": ["inventory"]}],
+        "window_seconds": 12,
+        "queries": 1,
+    }
+    runner = CliRunner()
+    spec = tmp_path / "manifest.json"
+    spec.write_text(json.dumps(manifest))
+    output = tmp_path / "results"
+    result = runner.invoke(
+        app, ["benchmark", "predict", str(spec), str(benchmark_bundles), str(output)]
+    )
+    assert result.exit_code == 0, result.output
+    ledger_file = output / "predictions.json"
+    before, after = json.loads(ledger_file.read_text())["predictions"]
+    assert before["report"]["candidates"][0]["service"]["name"] == "inventory"
+    assert after["report"]["abstained"]
+    assert after["cost"]["records"] == 12 and before["cost"]["records"] == 24
+    assert (
+        before["report"]["calls"][0]["window"] == after["report"]["calls"][0]["window"]
+    )
+    replay_args = [
+        "agent",
+        str(benchmark_bundles / "case-001"),
+        "--window-seconds",
+        "12",
+        "--prioritize-service",
+        "inventory",
+        "--queries",
+        "1",
+        "--delay",
+        "metrics=12",
+        "--evidence-dir",
+        str(tmp_path / "agent"),
+    ]
+    result = runner.invoke(app, replay_args)
+    assert result.exit_code == 0, result.output
+    report = json.loads(result.stdout)
+    assert report["calls"][0]["evidence"] == after["report"]["calls"][0]["evidence"]
+    assert report["incident"] == after["report"]["incident"]
+    invalid = runner.invoke(app, [*replay_args, "--delay", "metrics=0"])
+    assert invalid.exit_code == 2
+
+    labels = tmp_path / "labels.json"
+    labels.write_text(
+        '{"cases":[{"id":"case-001","services":[{"name":"inventory","namespace":"shop"}]}]}'
+    )
+    score = runner.invoke(app, ["benchmark", "score", str(ledger_file), str(labels)])
+    assert score.exit_code == 0, score.output
+    scores = tmp_path / "scores.json"
+    scores.write_text(score.stdout)
+    html = tmp_path / "report.html"
+    rendered = runner.invoke(app, ["benchmark", "report", str(scores), str(html)])
+    assert rendered.exit_code == 0, rendered.output
+    assert "<dt>Simulated arrival delay</dt><dd>metrics 12 s</dd>" in html.read_text()
+
+
 def test_replay_shares_exploration_prefix_before_adaptive_followup(
     tmp_path: Path, benchmark_bundles: Path
 ) -> None:

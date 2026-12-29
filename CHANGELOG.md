@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0a34
+
+- Added reproducible per-modality arrival delays for replay readers, benchmark conditions, and the offline agent. Benchmark reports show the configured delays.
+
 ## 0.1.0a33
 
 - Added `--strip-content` to capture, triage, and watch to remove telemetry content before writing incident bundles and query evidence. Content-stripped live investigations use unfiltered log volume.

@@ -20,6 +20,7 @@ from siops.telemetry import (
     TelemetryReader,
     TimeWindow,
     TraceQuery,
+    TraceSpan,
 )
 from siops.telemetry.bundle import write_incident_bundle
 from siops.telemetry.replay import ReplayReader
@@ -107,6 +108,71 @@ def test_bundle_round_trips_models_and_scopes_window_filters(tmp_path: Path) -> 
     assert bounded.get_services() == reader.get_services()
     with pytest.raises(ValueError, match="timezone-aware"):
         ReplayReader.from_bundle(path, as_of=START.replace(tzinfo=None))
+
+
+def test_delay_uses_exclusive_arrival_cutoff_and_composes_with_masks(
+    tmp_path: Path,
+) -> None:
+    boundary = START + timedelta(seconds=1)
+    later = ZERO.model_copy(update={"timestamp": boundary, "value": 1.0})
+    event = LogRecord(
+        service=SERVICE, source="fixture", timestamp=boundary, body="message"
+    )
+    span = TraceSpan(
+        service=SERVICE,
+        source="fixture",
+        trace_id="trace",
+        span_id="span",
+        name="operation",
+        start=boundary,
+        end=END,
+    )
+    path = write_incident_bundle(
+        tmp_path / "delayed",
+        incident=INCIDENT.model_copy(update={"available_signals": tuple(Signal)}),
+        services=(SERVICE,),
+        metrics=(ZERO, later),
+        logs=(event,),
+        traces=(span,),
+    )
+    raw = ReplayReader.from_bundle(path)
+    metric = MetricQuery(window=WINDOW, limit=1)
+    log = LogQuery(window=WINDOW)
+    traces = TraceQuery(window=WINDOW)
+    delayed = raw.with_delayed_telemetry({Signal.METRICS: 1, Signal.TRACES: 1})
+    assert raw.query_metrics(metric).truncated
+    assert delayed.query_metrics(metric).records == (ZERO,)
+    assert not delayed.query_metrics(metric).truncated
+    assert delayed.search_logs(log).records == (event,)
+    assert delayed.get_traces(traces).status is Availability.EMPTY
+    assert delayed.get_services() == raw.get_services()
+    assert (
+        delayed.with_delayed_telemetry({Signal.METRICS: 10**50})
+        .query_metrics(metric)
+        .status
+        is Availability.EMPTY
+    )
+    masked = delayed.with_missing_telemetry(seed=0, percent=100)
+    assert masked.query_metrics(metric).status is Availability.UNAVAILABLE
+    assert (
+        masked.with_delayed_telemetry({}).get_traces(traces).status
+        is Availability.UNAVAILABLE
+    )
+    assert (
+        delayed.with_dropped_signals([Signal.LOGS]).search_logs(log).status
+        is Availability.UNAVAILABLE
+    )
+    assert (
+        delayed.with_dropped_signals([Signal.LOGS]).get_traces(traces).status
+        is Availability.EMPTY
+    )
+    caught_up = ReplayReader.from_bundle(path, as_of=END + timedelta(seconds=1))
+    caught_up = caught_up.with_delayed_telemetry({Signal.METRICS: 1, Signal.TRACES: 1})
+    caught_up = caught_up.with_missing_telemetry(seed=0, percent=0)
+    assert caught_up.query_metrics(metric).truncated
+    assert caught_up.get_traces(traces).records == (span,)
+    with pytest.raises(ValueError, match="nonnegative integer seconds"):
+        raw.with_delayed_telemetry({Signal.METRICS: True})
 
 
 def test_empty_stream_stays_empty_and_missing_file_is_unavailable(

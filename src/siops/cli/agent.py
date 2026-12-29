@@ -11,7 +11,7 @@ from siops.agent.evidence import EvidenceStore
 from siops.agent.investigation import Investigator, Policy
 from siops.agent.priorities import resolve_priorities
 from siops.agent.tools import InvestigationTools
-from siops.telemetry import Availability
+from siops.telemetry import Availability, Signal
 from siops.telemetry.missing import MaskMode
 
 from ._log_options import AllLogsOption, LogContainsOption, resolve_log_contains
@@ -51,6 +51,13 @@ def investigate_agent(
     ] = None,
     mask_mode: Annotated[
         MaskMode | None, typer.Option(help="Mask cells or cluster losses by service.")
+    ] = None,
+    delay_values: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--delay",
+            help="Simulate SIGNAL=SECONDS before the replay cutoff. Repeat for more signals.",
+        ),
     ] = None,
     reasoner: Annotated[ReasonerChoice, typer.Option()] = ReasonerChoice.DETERMINISTIC,
     model: Annotated[
@@ -110,6 +117,24 @@ def investigate_agent(
     reference, incident = incident_windows(
         reader.incident, incident_at, window_seconds, reference_end=reference_end
     )
+    if delay_values:
+        delays = {}
+        for option in delay_values:
+            try:
+                name, text = option.split("=", 1)
+                signal = Signal(name)
+                seconds = int(text)
+                if signal in delays or seconds < 0:
+                    raise ValueError
+            except ValueError as error:
+                raise typer.BadParameter(
+                    "expected one nonnegative integer delay per signal (e.g. metrics=15)",
+                    param_hint="--delay",
+                ) from error
+            delays[signal] = seconds
+        reader = ReplayReader(
+            bundle, reader.incident, as_of=incident.end
+        ).with_delayed_telemetry(delays)
     inventory = reader.get_services()
     if inventory.status is Availability.UNAVAILABLE:
         typer.echo("Bundle service inventory is unavailable.", err=True)

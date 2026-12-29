@@ -262,16 +262,21 @@ def predict_benchmark(
                 raise ValueError(f"service inventory is unavailable for {case.id}")
             for condition in manifest.conditions:
                 query_budget = condition.query_budget(manifest.queries)
+                conditioned = (
+                    source.with_delayed_telemetry(condition.delay_seconds)
+                    if condition.delay_seconds
+                    else source
+                )
+                if condition.drop:
+                    conditioned = conditioned.with_dropped_signals(condition.drop)
                 for seed in condition.seeds:
-                    replay = source
+                    replay = conditioned
                     if condition.mask_percent:
                         replay = replay.with_missing_telemetry(
                             seed=seed,
                             percent=condition.mask_percent,
                             mode=condition.mask_mode,
                         )
-                    if condition.drop:
-                        replay = replay.with_dropped_signals(condition.drop)
                     for arm in manifest.arms:
                         reader = _CountedReader(replay, inventory)
                         evidence = (

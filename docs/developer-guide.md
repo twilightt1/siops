@@ -213,6 +213,17 @@ names. `predictions.jsonl` carries observed query and token costs when present.
 Keep the matched `answers.jsonl` on the evaluator side.
 
 
+## Delayed replay
+
+Use `reader.with_delayed_telemetry({Signal.METRICS: 15})` or a manifest
+condition's `delay_seconds` mapping to simulate fixed per-modality delay.
+The variant replaces its delay mapping and preserves other replay controls.
+The cutoff is the explicit `as_of` clock, or the observation end when none
+is given. An explicit clock later than the observation end gives pending
+records time to become visible while still bounding event timestamps to
+the saved window. The benchmark uses the original incident window end as
+its clock and records the delay mapping in its ledger and HTML report.
+
 ## Content-stripped triage exports
 
 Pass `strip_content=True` to `export_triage_run` in `siops.export` to

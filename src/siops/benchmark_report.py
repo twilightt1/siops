@@ -199,12 +199,17 @@ def _transitions(comparisons: list[PairedComparison], condition: str) -> str:
 def _condition_metadata(condition: ReplayCondition, default_queries: int) -> str:
     seeds = ", ".join(str(seed) for seed in condition.seeds)
     dropped = ", ".join(signal.value for signal in condition.drop) or "None"
+    delays = ", ".join(
+        f"{signal.value} {seconds:,} s"
+        for signal, seconds in sorted(condition.delay_seconds.items())
+    )
     return (
         '<dl class="meta">'
         + _definition("Requested mask", f"{condition.mask_percent}%")
         + _definition("Mask mode", condition.mask_mode.value)
         + _definition("Seeds", seeds)
         + _definition("Dropped modalities", dropped)
+        + (_definition("Simulated arrival delay", delays) if delays else "")
         + _definition(
             "Agent query budget", f"{condition.query_budget(default_queries):,}"
         )

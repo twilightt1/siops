@@ -249,6 +249,22 @@ The score report includes the configured cap and actual query counts.
 A zero-query agent uses no telemetry calls. Snapshot arms still read
 the available snapshot and report their own query counts.
 
+### Simulate delayed telemetry
+
+Set a replay condition's `delay_seconds` to a mapping such as
+`{"metrics": 15, "traces": 5}`. Each record is modeled as arriving that
+many seconds after its stored event timestamp. For spans, replay uses the
+stored start timestamp. Only arrivals strictly before the original incident
+cutoff are visible. The reference and incident windows, event timestamps,
+and service inventory retain their original values. When delays hide all
+matching rows from an available source, the query returns `empty`. Missing
+or masked sources still return `unavailable`.
+
+Combine delays with masks, dropped modalities, and per-condition query
+budgets. For a single incident, pass `--delay metrics=15 --delay traces=5`
+to `siops agent` with the same replay window and mask. This is fixed-lag
+simulation over stored event times. The bundles do not need arrival timestamps.
+
 ### Build a manifest from your bundles
 
 Run `siops benchmark predict` with the `lab` extra and a label-free manifest. Store
