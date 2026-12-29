@@ -2,6 +2,15 @@ name: Live Cart demo
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/live-demo.yml"
+      - "examples/otel-demo/collector.yaml"
+      - "examples/otel-demo/compose.siops.yaml"
+      - "examples/otel-demo/live.sh"
+      - "examples/otel-demo/record_probes.py"
+      - "examples/otel-demo/run_cart_incident.py"
 
 permissions:
   contents: read

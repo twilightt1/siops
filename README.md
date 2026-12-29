@@ -452,7 +452,7 @@ uv run --no-sync bash examples/otel-demo/live.sh \
 
 The script creates an isolated Compose project with a loopback storefront and records one Cart incident. It watches the probe stream, exports the completed alert, then stops the stack before verifying and replaying the ZIP. Open `$demo_dir/cart-demo/received/report.html`. The ZIP contains the report, bundle, and evidence. The source telemetry and the demo's expected cause stay in the output directory outside the ZIP.
 
-The [Live Cart demo workflow](.github/workflows/live-demo.yml) runs the same walkthrough on an Ubuntu runner when dispatched.
+The [Live Cart demo workflow](.github/workflows/live-demo.yml) runs the same walkthrough on Ubuntu when the demo setup changes. It can also be dispatched manually.
 
 ## Capture OpenTelemetry
 
