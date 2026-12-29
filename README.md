@@ -6,39 +6,34 @@ The [research report](https://github.com/twilightt1/siops/blob/v0.1.0a8/docs/res
 
 ## Install the alpha
 
-From a Python 3.11 or 3.12 virtual environment, install the release wheel with the telemetry tools.
+From a Python 3.11 or 3.12 virtual environment, install the [release wheel](https://github.com/twilightt1/siops/releases/tag/v0.1.0a36) with the telemetry tools.
 
 ```sh
-python -m pip install 'siops[lab] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a27/siops-0.1.0a27-py3-none-any.whl'
+python -m pip install 'siops[lab] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a36/siops-0.1.0a36-py3-none-any.whl'
 siops --version
+siops demo ./siops-demo
 ```
 
-## Try the installed wheel
+The demo runs offline and uses synthetic probes and OTLP metrics, logs and traces. SIOps detects failing checkout requests, captures the incident window and ranks `inventory` first. Open `./siops-demo/report.html` in a browser to see the alert, evidence and trace topology.
 
-Download the small sample generator for this release to try the CLI from any directory. Once downloaded, the example runs offline with synthetic metrics, logs and traces.
+The demo also saves `./siops-demo/incident.zip` with the report, verified evidence and the replay bundle. Unpack it on the same or another machine with SIOps installed.
 
 ```sh
-sample_dir=$(mktemp -d)
-curl -fsSL https://raw.githubusercontent.com/twilightt1/siops/v0.1.0a27/examples/make_sample_bundle.py \
-  -o "$sample_dir/make_sample_bundle.py"
-python "$sample_dir/make_sample_bundle.py" "$sample_dir/sample"
-siops inspect "$sample_dir/sample" --seed 4101
-siops agent "$sample_dir/sample" --evidence-dir "$sample_dir/evidence"
+python -m zipfile -e ./siops-demo/incident.zip ./received
+siops verify ./received
+siops inspect ./received/alert-0001/bundle
+siops agent ./received/alert-0001/bundle --evidence-dir ./replayed
 ```
 
-The agent ranks `inventory` first and saves the query responses in `$sample_dir/evidence`.
+Use the generated `probes.jsonl` and `otlp/` directory to try the input side of the same workflow with `siops triage`. The demo requires no external telemetry, model or API key.
 
 ## Quick start from source
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run these commands from the repository root. The synthetic sample requires no model, external telemetry or API key.
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run these commands from the repository root.
 
 ```sh
 uv sync --locked --extra lab --python 3.12
-sample_dir=$(mktemp -d)
-uv run --no-sync python examples/make_sample_bundle.py "$sample_dir/sample"
-uv run --no-sync siops inspect "$sample_dir/sample" --seed 4101
-uv run --no-sync siops investigate "$sample_dir/sample"
-uv run --no-sync siops agent "$sample_dir/sample" --evidence-dir "$sample_dir/evidence"
+uv run --no-sync siops demo "$(mktemp -d)/siops-demo"
 ```
 
 To display zsh completions explicitly, run `_SIOPS_COMPLETE=source_zsh siops`.

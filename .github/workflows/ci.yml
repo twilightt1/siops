@@ -75,6 +75,18 @@ jobs:
           PY
           wheel_run=(uv run --no-project --isolated --python "$PYTHON_VERSION" --with ./dist/*.whl --with "siops[lab]")
           "${wheel_run[@]}" siops --version
+          demo_dir=$(mktemp -d)
+          (
+            cd "$demo_dir"
+            demo_run=(uv run --no-project --isolated --python "$PYTHON_VERSION" --with "$GITHUB_WORKSPACE"/dist/*.whl --with "siops[lab]")
+            "${demo_run[@]}" siops demo ./example
+            jq -e '.entries | length == 1 and .[0].investigation.candidates[0].service.name == "inventory"' ./example/triage/triage.json
+            "${demo_run[@]}" python -m zipfile -e ./example/incident.zip ./received
+            "${demo_run[@]}" siops verify ./received > verified.json
+            jq -e '.status == "verified" and .queries == 5 and .verified_queries == 5' verified.json
+            "${demo_run[@]}" siops agent ./received/alert-0001/bundle --evidence-dir ./replayed > replay.json
+            jq -e '.candidates[0].service.name == "inventory"' replay.json
+          )
           sample_dir=$(mktemp -d)
           "${wheel_run[@]}" python examples/make_sample_bundle.py "$sample_dir/sample"
           "${wheel_run[@]}" python examples/custom_ranker.py "$sample_dir/sample" > "$sample_dir/ranker.json"

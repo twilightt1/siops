@@ -8,6 +8,7 @@ import typer
 from .agent import investigate_agent
 from .benchmark import app as benchmark_app
 from .capture import capture_otlp
+from .demo import run_demo
 from .export import export_run
 from .inspect import inspect_bundle
 from .investigate import investigate_bundle
@@ -18,6 +19,7 @@ from .verify import verify_run
 
 app = typer.Typer()
 app.add_typer(benchmark_app, name="benchmark")
+app.command("demo")(run_demo)
 app.command("inspect")(inspect_bundle)
 app.command("investigate")(investigate_bundle)
 app.command("agent")(investigate_agent)

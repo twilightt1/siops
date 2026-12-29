@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0a36
+
+- Added `siops demo` to generate a synthetic OpenTelemetry incident, run probe-driven triage, and save an HTML report and a verified replay archive from the installed wheel.
+
 ## 0.1.0a35
 
 - Added bounded observation summaries to the scheduler SDK, including reference and incident row counts, latest event timestamps, and truncation for admitted query responses.
