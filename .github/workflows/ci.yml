@@ -58,7 +58,7 @@ jobs:
                   for entry in archive.getmembers() if entry.isfile()
               }
           allowed_files = {
-              "CHANGELOG.md", "LICENSE", "PKG-INFO", "README.md", "pyproject.toml", "uv.lock",
+              "CHANGELOG.md", "CONTRIBUTING.md", "LICENSE", "PKG-INFO", "README.md", "pyproject.toml", "uv.lock",
               "docs/developer-guide.md", "examples/custom_ranker.py", "examples/custom_scheduler.py", "examples/make_sample_bundle.py",
           }
           optional_files = {".gitignore"}

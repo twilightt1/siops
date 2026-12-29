@@ -39,6 +39,7 @@ only-include = [
     "examples/make_sample_bundle.py",
     "docs/developer-guide.md",
     "CHANGELOG.md",
+    "CONTRIBUTING.md",
     "LICENSE",
     "README.md",
     "pyproject.toml",

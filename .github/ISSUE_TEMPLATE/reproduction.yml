@@ -1,27 +1,33 @@
 name: Reproduction report
-description: Share a SIOps installation, quickstart or benchmark run.
+description: Report a SIOps installation problem or unexpected behavior.
 title: "[Reproduction] "
 body:
   - type: input
     id: environment
     attributes:
       label: Environment
-      description: Include the OS, architecture, Python version and SIOps version or commit.
-      placeholder: "Ubuntu 24.04, x86_64, Python 3.12, SIOps 0.1.0a5"
+      description: Include the OS, architecture, Python version, and SIOps version or commit.
+      placeholder: "Ubuntu, x86_64, Python 3.12, SIOps 0.1.0a40"
     validations:
       required: true
   - type: textarea
     id: commands
     attributes:
-      label: Commands
-      description: Include the quickstart or benchmark commands and any options you changed.
+      label: Commands to reproduce
+      description: Include the install command and the commands or options that reproduce the issue.
       render: shell
     validations:
       required: true
   - type: textarea
-    id: outcome
+    id: expected
     attributes:
-      label: Outcome
-      description: Share the result, any expected result, and the first error if the run failed. Use synthetic data or a public case ID.
+      label: Expected result
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: Observed result
+      description: Paste the first error or the relevant output. Use synthetic inputs or a public case ID. Remove credentials, private telemetry, and evaluator labels.
     validations:
       required: true
