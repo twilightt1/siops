@@ -31,7 +31,7 @@ jobs:
           empty_tree=$(git hash-object -t tree /dev/null)
           present=$(git diff-tree -r --no-commit-id --name-only "$empty_tree" HEAD -- "${paths[@]}")
           revision=HEAD
-          if [[ -n "$BASE_SHA" && ! "$BASE_SHA" =~ ^0+$ ]]; then
+          if [[ -n "$BASE_SHA" ]] && git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
             revision="$BASE_SHA..HEAD"
           fi
           introduced=$(git rev-list "$revision" |
