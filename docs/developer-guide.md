@@ -223,3 +223,11 @@ its references. Log responses retain the originally selected rows with
 blank bodies, and the query filter is removed from the artifact. Verify
 checks the integrity and metadata of the exported evidence. A new replay
 can legitimately return different observations or ranks.
+
+
+Use `OTLPFileReader(..., strip_content=True)` to apply the same content
+projection before exposing records to the investigator. `TriageSession` and
+`triage_probes` accept `strip_content=True` for live or recorded bundle
+sources. When supplying a custom investigator, set `log_contains=None`.
+The bundle manifest carries `content_profile="strip-content"` through
+windowing, export and benchmark preparation.

@@ -11,7 +11,12 @@ from pydantic import model_validator
 
 from siops.adapters.otlp import OTLPFileReader
 from siops.agent.evidence import EvidenceStore
-from siops.agent.investigation import InvestigationReport, Investigator, Policy
+from siops.agent.investigation import (
+    DEFAULT_LOG_CONTAINS,
+    InvestigationReport,
+    Investigator,
+    Policy,
+)
 from siops.agent.priorities import ServiceSelection, resolve_priorities
 from siops.agent.tools import InvestigationTools
 from siops.alerts import Alert, AlertDetector, ProbeOutcome
@@ -66,6 +71,7 @@ class TriageSession:
         timeout: float = 30,
         investigator: Investigator | None = None,
         bundle_input: bool = False,
+        strip_content: bool = False,
         prioritize_services: Sequence[ServiceSelection] = (),
     ) -> None:
         if (
@@ -88,10 +94,18 @@ class TriageSession:
         self._window = window
         self._telemetry = telemetry
         self._bundle_input = bundle_input
+        self._strip_content = strip_content
         self._prioritize_services = tuple(prioritize_services)
         self._investigator = (
-            investigator if investigator is not None else Investigator(Policy.FIXED)
+            investigator
+            if investigator is not None
+            else Investigator(
+                Policy.FIXED,
+                log_contains=None if strip_content else DEFAULT_LOG_CONTAINS,
+            )
         )
+        if strip_content and self._investigator.log_contains is not None:
+            raise ValueError("content-stripped capture requires unfiltered log queries")
         self._bounds: dict[ServiceId, tuple[datetime, datetime]] = {}
         self._entries: list[TriageEntry] = []
         self._waiting: set[int] = set()
@@ -182,6 +196,7 @@ class TriageSession:
                 destination,
                 incident_id=entry.incident_id,
                 window=entry.window,
+                strip_content=self._strip_content,
             )
             reader = ReplayReader.from_bundle(destination)
             return reader, reader.incident
@@ -190,6 +205,7 @@ class TriageSession:
             incident_id=entry.incident_id,
             window=entry.window,
             completed_spans_only=True,
+            strip_content=self._strip_content,
         )
         if live.get_services().records:
             live.export_bundle(destination)
@@ -219,6 +235,7 @@ def triage_probes(
     timeout: float = 30,
     investigator: Investigator | None = None,
     bundle_input: bool = False,
+    strip_content: bool = False,
     prioritize_services: Sequence[ServiceSelection] = (),
 ) -> TriageRun:
     """Replay recorded probe completions once Collector files have flushed."""
@@ -234,6 +251,7 @@ def triage_probes(
         timeout=timeout,
         investigator=investigator,
         bundle_input=bundle_input,
+        strip_content=strip_content,
         prioritize_services=prioritize_services,
     )
     for outcome in outcomes:

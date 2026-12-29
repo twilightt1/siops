@@ -1,8 +1,11 @@
 """Field projection for incident archives prepared for sharing."""
 
 from collections.abc import Mapping
+from typing import TypeVar
 
-from .models import Signal
+from .models import LogRecord, MetricPoint, Signal, TraceSpan
+
+_Record = TypeVar("_Record", MetricPoint, LogRecord, TraceSpan)
 
 
 def stripped_fields(signal: Signal) -> dict[str, str | None]:
@@ -24,3 +27,11 @@ def stripped_attributes(
     ):
         return {"otel.status_code": status}
     return {}
+
+
+def strip_record_content(record: _Record, signal: Signal) -> _Record:
+    """Create a record projection without message bodies or free-form attributes."""
+    return record.model_copy(
+        update=stripped_fields(signal)
+        | {"attributes": stripped_attributes(signal, record.attributes)}
+    )

@@ -28,6 +28,7 @@ from siops.telemetry import (
     TraceQuery,
     TraceSpan,
 )
+from siops.telemetry.content import strip_record_content
 from siops.telemetry.reader import Record
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
@@ -285,15 +286,27 @@ class OTLPFileReader:
         incident_id: str,
         window: TimeWindow,
         completed_spans_only: bool = False,
+        strip_content: bool = False,
     ) -> None:
-        self._metrics = _load(directory / "metrics.jsonl", window, _metrics)
-        self._logs = _load(directory / "logs.jsonl", window, _logs)
+        self._metrics = _load(
+            directory / "metrics.jsonl",
+            window,
+            _metrics,
+            strip_signal=Signal.METRICS if strip_content else None,
+        )
+        self._logs = _load(
+            directory / "logs.jsonl",
+            window,
+            _logs,
+            strip_signal=Signal.LOGS if strip_content else None,
+        )
         self._traces = _load(
             directory / "traces.jsonl",
             window,
             lambda path, window: _traces(
                 path, window, completed_within_window=completed_spans_only
             ),
+            strip_signal=Signal.TRACES if strip_content else None,
         )
         signals = tuple(
             signal
@@ -310,6 +323,7 @@ class OTLPFileReader:
             observation_end=window.end,
             available_signals=signals,
             source=_SOURCE,
+            content_profile="strip-content" if strip_content else None,
         )
         self._services = tuple(
             dict.fromkeys(
@@ -384,6 +398,8 @@ def _load(
     path: Path,
     window: TimeWindow,
     records: Callable[[_Segment, TimeWindow], Iterator[_Row]],
+    *,
+    strip_signal: Signal | None = None,
 ) -> tuple[_Row, ...] | None:
     for _ in range(_SNAPSHOT_ATTEMPTS):
         try:
@@ -393,7 +409,13 @@ def _load(
             rows: list[_Row] = []
             for segment in segments:
                 try:
-                    rows.extend(records(segment, window))
+                    loaded = records(segment, window)
+                    if strip_signal is None:
+                        rows.extend(loaded)
+                    else:
+                        rows.extend(
+                            strip_record_content(row, strip_signal) for row in loaded
+                        )
                 except (KeyError, TypeError, OverflowError, AttributeError) as error:
                     raise ValueError(
                         f"invalid telemetry record in {segment.path.name}"

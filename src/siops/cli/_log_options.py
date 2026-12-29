@@ -14,7 +14,15 @@ AllLogsOption = Annotated[
 ]
 
 
-def resolve_log_contains(substring: str | None, all_logs: bool) -> str | None:
+def resolve_log_contains(
+    substring: str | None, all_logs: bool, *, strip_content: bool = False
+) -> str | None:
+    if strip_content:
+        if substring is not None:
+            raise typer.BadParameter(
+                "--strip-content uses all logs; omit --log-contains"
+            )
+        return None
     if substring == "":
         raise typer.BadParameter(
             "supply a nonempty substring", param_hint="--log-contains"

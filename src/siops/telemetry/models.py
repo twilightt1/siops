@@ -13,7 +13,9 @@ from pydantic import (
     Field,
     FiniteFloat,
     JsonValue,
+    SerializerFunctionWrapHandler,
     StringConstraints,
+    model_serializer,
     model_validator,
 )
 
@@ -125,6 +127,16 @@ class Incident(TelemetryModel):
     observation_end: UtcTimestamp
     available_signals: tuple[Signal, ...]
     source: NonEmptyText
+    content_profile: Literal["strip-content"] | None = None
+
+    @model_serializer(mode="wrap")
+    def _serialize_incident(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> dict[str, object]:
+        result: dict[str, object] = handler(self)
+        if self.content_profile is None:
+            result.pop("content_profile", None)
+        return result
 
     @model_validator(mode="after")
     def _check_observation(self) -> Self:

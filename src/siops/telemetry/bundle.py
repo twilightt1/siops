@@ -5,11 +5,12 @@ from collections.abc import Callable, Iterable
 from itertools import islice
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import TypeVar
 
 import pyarrow as pa  # type: ignore[import-untyped]
 import pyarrow.parquet as pq  # type: ignore[import-untyped]
 
-from .content import stripped_attributes, stripped_fields
+from .content import strip_record_content, stripped_attributes, stripped_fields
 from .models import (
     Incident,
     LogRecord,
@@ -19,7 +20,7 @@ from .models import (
     TimeWindow,
     TraceSpan,
 )
-from .reader import Availability, LogQuery, MetricQuery, QueryResult, Record, TraceQuery
+from .reader import Availability, LogQuery, MetricQuery, QueryResult, TraceQuery
 
 _STRING = pa.string()
 # The bundle schema uses UTC microseconds without per-value timezone metadata.
@@ -71,6 +72,7 @@ _SIGNAL_TYPES = {
     Signal.TRACES: TraceSpan,
 }
 _SignalRecord = MetricPoint | LogRecord | TraceSpan
+_WindowRecord = TypeVar("_WindowRecord", MetricPoint, LogRecord, TraceSpan)
 
 
 def _write_signal(
@@ -193,7 +195,12 @@ def write_incident_bundle(
 
 
 def export_bundle_window(
-    source: Path, destination: Path, *, incident_id: str, window: TimeWindow
+    source: Path,
+    destination: Path,
+    *,
+    incident_id: str,
+    window: TimeWindow,
+    strip_content: bool = False,
 ) -> Path:
     """Export an incident window from a recorded telemetry bundle.
 
@@ -211,8 +218,8 @@ def export_bundle_window(
         raise ValueError("incident window is outside the recorded telemetry interval")
 
     def records(
-        signal: Signal, query: Callable[[int], QueryResult[Record]]
-    ) -> tuple[Record, ...] | None:
+        signal: Signal, query: Callable[[int], QueryResult[_WindowRecord]]
+    ) -> tuple[_WindowRecord, ...] | None:
         if signal not in incident.available_signals:
             return None
         parquet = source / f"{signal.value}.parquet"
@@ -223,7 +230,11 @@ def export_bundle_window(
         result = query(limit)
         if result.status is Availability.UNAVAILABLE or result.truncated:
             raise ValueError(f"could not read the recorded window: {signal.value}")
-        return result.records
+        return (
+            tuple(strip_record_content(record, signal) for record in result.records)
+            if strip_content
+            else result.records
+        )
 
     metrics = records(
         Signal.METRICS,
@@ -253,6 +264,9 @@ def export_bundle_window(
             observation_end=window.end,
             available_signals=incident.available_signals,
             source=incident.source,
+            content_profile="strip-content"
+            if strip_content
+            else incident.content_profile,
         ),
         services=services,
         metrics=metrics,

@@ -436,6 +436,22 @@ uv run siops verify ./triage-run
 
 Use `siops verify` to check a saved triage or watch directory in scripts. It checks the query artifact checksums, matches their metadata to the ledger, and validates candidate citations. It emits JSON and returns a nonzero exit code when evidence is missing, invalid or mismatched.
 
+
+### Strip content during capture and investigation
+
+Pass `--strip-content` to `siops capture`, `siops triage`, or `siops watch`
+to strip log bodies, severity text, span names, and most telemetry attributes
+before writing Parquet bundles or query evidence. The bundle manifest records
+the content profile. Service identities, timestamps, trace links, trace
+status, and numeric metrics remain available. Collector source files retain
+their original records.
+
+Triage and watch use all-log volume in this mode. Use `siops agent --all-logs`
+or set `"log_contains": null` on a benchmark arm to replay that log query
+behavior. Scoring cannot use metric attributes that were stripped before
+capture. For a saved Parquet source use
+`siops triage PROBES BUNDLE OUTPUT --bundle-input --strip-content`.
+
 ### Export and replay on another machine
 
 ```sh

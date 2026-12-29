@@ -39,6 +39,8 @@ def copy_alert_bundle(
     ):
         raise ValueError(f"bundle does not match the alert window: {entry.incident_id}")
     if strip_content:
+        incident = incident.model_copy(update={"content_profile": "strip-content"})
+        manifest.write_text(incident.model_dump_json(indent=2) + "\n", encoding="utf-8")
         from siops.telemetry.bundle import (
             copy_inventory_without_metadata,
             copy_signal_without_content,

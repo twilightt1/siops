@@ -407,6 +407,167 @@ def test_stripped_archive_removes_content_and_keeps_verifiable_replay(
     assert all((run / path).read_bytes() == value for path, value in original.items())
 
 
+@pytest.mark.parametrize("source_mode", ["triage", "bundle", "watch"])
+def test_content_is_stripped_before_writing_bundle_and_query_artifacts(
+    tmp_path: Path, source_mode: str
+) -> None:
+    collector = tmp_path / "collector"
+    collector.mkdir()
+    secret = "PRIVATE-INGEST-CANARY"
+    attr = [{"key": "example.secret", "value": {"stringValue": secret}}]
+    _write_signal(
+        collector,
+        "metrics",
+        "resourceMetrics",
+        "scopeMetrics",
+        "metrics",
+        [
+            {
+                "name": "latency",
+                "gauge": {
+                    "dataPoints": [
+                        {
+                            "timeUnixNano": _nanos(t),
+                            "asDouble": 10 if t < 6 else 25,
+                            "attributes": attr,
+                        }
+                        for t in range(2, 10)
+                    ]
+                },
+            }
+        ],
+    )
+    _write_signal(
+        collector,
+        "logs",
+        "resourceLogs",
+        "scopeLogs",
+        "logRecords",
+        [
+            {
+                "timeUnixNano": _nanos(t),
+                "body": {"stringValue": secret},
+                "severityText": secret,
+                "attributes": attr,
+            }
+            for t in range(6, 10)
+        ],
+    )
+    _write_signal(
+        collector,
+        "traces",
+        "resourceSpans",
+        "scopeSpans",
+        "spans",
+        [
+            {
+                "traceId": "a" * 32,
+                "spanId": "b" * 16,
+                "name": secret,
+                "attributes": attr,
+                "startTimeUnixNano": _nanos(7),
+                "endTimeUnixNano": _nanos(8),
+                "status": {"code": 2},
+            }
+        ],
+    )
+    runner = CliRunner()
+    captured = tmp_path / "stripped"
+    args = [
+        "capture",
+        str(collector),
+        str(captured),
+        "--incident-id",
+        "ingest-smoke",
+        "--start",
+        _BASE.isoformat(),
+        "--end",
+        _probe(13, 204).observed_at.isoformat(),
+        "--strip-content",
+    ]
+    result = runner.invoke(app, args)
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["content_profile"] == "strip-content"
+    live = OTLPFileReader(
+        collector,
+        incident_id="ingest-smoke",
+        window=TimeWindow(start=_BASE, end=_probe(13, 204).observed_at),
+        strip_content=True,
+    )
+    offline = ReplayReader.from_bundle(captured)
+    assert live.incident == offline.incident
+    observed = TimeWindow(start=_BASE, end=_probe(13, 204).observed_at)
+    query = LogQuery(window=observed)
+    assert live.search_logs(query) == offline.search_logs(query)
+    assert all(not record.body for record in offline.search_logs(query).records)
+
+    probes = tmp_path / "probes.jsonl"
+    probes.write_text(
+        "\n".join(
+            _probe(t, 500 if 5 <= t <= 9 else 204).model_dump_json() for t in range(14)
+        )
+        + "\n"
+    )
+    run = tmp_path / "run"
+    opts = ["--window-seconds", "4", "--strip-content"]
+    source = collector
+    if source_mode == "bundle":
+        source = tmp_path / "raw-bundle"
+        OTLPFileReader(
+            collector,
+            incident_id="original",
+            window=TimeWindow(
+                start=_BASE,
+                end=_probe(13, 204).observed_at,
+            ),
+        ).export_bundle(source)
+        opts += ["--bundle-input"]
+    command = "watch" if source_mode == "watch" else "triage"
+    if command == "watch":
+        opts += ["--idle-timeout", "0.15", "--settle-seconds", "0"]
+    result = runner.invoke(app, [command, str(probes), str(source), str(run), *opts])
+    assert result.exit_code == 0, result.output
+    (entry,) = TriageRun.model_validate_json((run / "triage.json").read_bytes()).entries
+    assert entry.investigation is not None and entry.investigation.log_contains is None
+    assert entry.investigation.candidates[0].service.name == "cart"
+    assert len(entry.investigation.calls) == 3
+    case = run / entry.incident_id
+    reader = ReplayReader.from_bundle(case / "bundle")
+    assert reader.incident.content_profile == "strip-content"
+    logs = reader.search_logs(LogQuery(window=entry.window))
+    assert len(logs.records) == 4 and all(
+        not log.body and not log.severity_text and not log.attributes
+        for log in logs.records
+    )
+    (trace,) = reader.get_traces(TraceQuery(window=entry.window)).records
+    assert trace.name == "operation" and trace.attributes == {
+        "otel.status_code": "ERROR"
+    }
+    assert all(
+        not point.attributes
+        for point in reader.query_metrics(MetricQuery(window=entry.window)).records
+    )
+    for file in run.rglob("*.json"):
+        assert secret not in file.read_text()
+    verified = runner.invoke(app, ["verify", str(run)])
+    assert verified.exit_code == 0, verified.output
+    assert json.loads(verified.stdout)["verified_queries"] == 3
+    invalid = runner.invoke(
+        app,
+        [
+            command,
+            str(probes),
+            str(source),
+            str(tmp_path / "invalid"),
+            *opts,
+            "--log-contains",
+            secret,
+        ],
+    )
+    assert invalid.exit_code == 2 and secret not in invalid.output
+    assert secret in (collector / "logs.jsonl").read_text()
+
+
 def test_prepare_triage_replays_multiple_runs_without_reusing_alert_ids(
     tmp_path: Path,
 ) -> None:

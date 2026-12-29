@@ -8,6 +8,8 @@ import typer
 from siops.adapters.otlp import OTLPFileReader
 from siops.telemetry import TimeWindow
 
+from ._content_options import StripContentOption
+
 
 def capture_otlp(
     directory: Annotated[
@@ -21,11 +23,17 @@ def capture_otlp(
         str, typer.Option(help="Inclusive ISO 8601 timestamp with offset.")
     ],
     end: Annotated[str, typer.Option(help="Exclusive ISO 8601 timestamp with offset.")],
+    strip_content: StripContentOption = False,
 ) -> None:
     """Capture an OpenTelemetry Collector JSON Lines window as Parquet."""
     try:
         window = TimeWindow.model_validate({"start": start, "end": end})
-        reader = OTLPFileReader(directory, incident_id=incident_id, window=window)
+        reader = OTLPFileReader(
+            directory,
+            incident_id=incident_id,
+            window=window,
+            strip_content=strip_content,
+        )
         if not reader.get_services().records:
             raise ValueError("no service telemetry was found in the capture window")
         reader.export_bundle(bundle)

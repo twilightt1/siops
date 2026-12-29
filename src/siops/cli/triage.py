@@ -12,6 +12,7 @@ from siops.alerts import ProbeOutcome
 from siops.triage import TriageSession, triage_probes
 from siops.watch import WatchEvent, watch_probes
 
+from ._content_options import StripContentOption
 from ._log_options import AllLogsOption, LogContainsOption, resolve_log_contains
 from ._priorities import PriorityOption, parse_service_priorities
 
@@ -53,9 +54,12 @@ def triage_capture(
     ] = 0.0,
     log_contains: LogContainsOption = None,
     all_logs: AllLogsOption = False,
+    strip_content: StripContentOption = False,
 ) -> None:
     """Detect probe failure episodes and capture and investigate their telemetry."""
-    selected_log_contains = resolve_log_contains(log_contains, all_logs)
+    selected_log_contains = resolve_log_contains(
+        log_contains, all_logs or strip_content
+    )
     try:
         result = triage_probes(
             _read_probes(probes),
@@ -68,6 +72,7 @@ def triage_capture(
             max_queries=queries,
             timeout=timeout,
             bundle_input=bundle_input,
+            strip_content=strip_content,
             prioritize_services=parse_service_priorities(prioritize_service),
             investigator=Investigator(
                 policy,
@@ -114,9 +119,12 @@ def watch_capture(
     ] = 0.0,
     log_contains: LogContainsOption = None,
     all_logs: AllLogsOption = False,
+    strip_content: StripContentOption = False,
 ) -> None:
     """Follow appended probe outcomes and emit alert and investigation events."""
-    selected_log_contains = resolve_log_contains(log_contains, all_logs)
+    selected_log_contains = resolve_log_contains(
+        log_contains, all_logs or strip_content
+    )
     try:
 
         def emit(event: WatchEvent) -> None:
@@ -133,6 +141,7 @@ def watch_capture(
                 window=timedelta(seconds=window_seconds),
                 max_queries=queries,
                 timeout=timeout,
+                strip_content=strip_content,
                 prioritize_services=parse_service_priorities(prioritize_service),
                 investigator=Investigator(
                     policy,
