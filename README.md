@@ -53,7 +53,7 @@ uv build --python 3.12
 
 GitHub Actions runs these checks on Python 3.11 and 3.12. The source distribution includes the SDK and CLI source, tests, synthetic examples, developer guide and lockfile.
 
-The [public release smoke workflow](.github/workflows/release-smoke.yml) checks the uploaded artifact hashes and reruns the installed demo on Linux, macOS, and Windows with Python 3.11 and 3.12.
+The [public release smoke workflow](.github/workflows/release-smoke.yml) checks the uploaded artifact hashes, rebuilds the wheel from the published source distribution, and compares package files, project metadata, and entry points. It also reruns the installed demo on Linux, macOS, and Windows with Python 3.11 and 3.12.
 
 See [Contributing](CONTRIBUTING.md) to reproduce a problem or prepare a change. The [architecture guide](docs/architecture.md) follows an incident from alert to replay. The [developer guide](docs/developer-guide.md) covers telemetry readers, detectors, rankers, and query schedulers.
 

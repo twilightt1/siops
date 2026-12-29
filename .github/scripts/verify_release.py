@@ -12,6 +12,7 @@ from pathlib import Path
 from shutil import copyfileobj
 from tempfile import TemporaryDirectory
 from urllib.request import urlopen
+from zipfile import ZipFile
 
 RELEASES = "https://github.com/twilightt1/siops/releases/download"
 
@@ -24,6 +25,18 @@ def require(condition: bool, message: str) -> None:
 def download(url: str, destination: Path) -> None:
     with urlopen(url, timeout=60) as response, destination.open("xb") as output:
         copyfileobj(response, output)
+
+
+def wheel_payload(path: Path) -> dict[str, bytes]:
+    # Compare the installed files, including project metadata and entry points.
+    # The build backend writes the wheel header and file index for each build.
+    with ZipFile(path) as archive:
+        return {
+            member.filename: archive.read(member)
+            for member in archive.infolist()
+            if not member.is_dir()
+            and not member.filename.endswith((".dist-info/WHEEL", ".dist-info/RECORD"))
+        }
 
 
 def verify_release(tag: str, destination: Path) -> None:
@@ -67,6 +80,34 @@ def verify_release(tag: str, destination: Path) -> None:
         python, cli = venv / "Scripts/python.exe", venv / "Scripts/siops.exe"
     else:
         python, cli = venv / "bin/python", venv / "bin/siops"
+    rebuilt = destination / "rebuilt"
+    subprocess.run(
+        [
+            str(python),
+            "-m",
+            "pip",
+            "wheel",
+            "--no-deps",
+            "--wheel-dir",
+            str(rebuilt),
+            str(destination / source),
+        ],
+        cwd=destination,
+        env=environment,
+        check=True,
+    )
+    published_payload = wheel_payload(destination / wheel)
+    rebuilt_payload = wheel_payload(rebuilt / wheel)
+    differences = [
+        name
+        for name in sorted(published_payload.keys() | rebuilt_payload.keys())
+        if published_payload.get(name) != rebuilt_payload.get(name)
+    ]
+    require(
+        not differences,
+        f"Wheel rebuilt from the source archive differs in: {', '.join(differences)}",
+    )
+
     subprocess.run(
         [
             str(python),
@@ -120,8 +161,9 @@ def verify_release(tag: str, destination: Path) -> None:
         f"{tag} on {platform.system()} {platform.machine()}, Python {platform.python_version()}"
     )
     print(
-        "Wheel and sdist checksums matched. The published wheel reproduced all five "
-        "demo queries and regenerated the incident report."
+        "Wheel and sdist checksums matched. The rebuilt wheel has the same package "
+        "files and project metadata. The published wheel reproduced all five demo "
+        "queries and regenerated the incident report."
     )
 
 
