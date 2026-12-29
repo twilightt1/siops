@@ -15,6 +15,7 @@ from siops.benchmark import (
     PredictionLedger,
     score_benchmark,
 )
+from siops.benchmark_detection import TriageLabels, score_triage_runs
 from siops.benchmark_prepare import (
     RCAEvalCaseMap,
     RCAEvalDataset,
@@ -28,6 +29,7 @@ from siops.benchmark_rcaeval_source import (
 from siops.benchmark_report import render_benchmark_report
 from siops.benchmark_selective import risk_coverage
 from siops.benchmark_triage import prepare_triage_benchmark
+from siops.verification import read_triage_run
 
 app = typer.Typer(help="Replay and score known-incident RCA benchmarks.")
 
@@ -199,6 +201,24 @@ def score(
         typer.echo(str(error), err=True)
         raise typer.Exit(1) from None
     typer.echo(result.model_dump_json(indent=2))
+
+
+@app.command("score-triage")
+def score_triage(
+    runs: Annotated[Path, typer.Argument(help="Root with saved runs by evaluator ID.")],
+    labels: Annotated[
+        Path, typer.Argument(help="Evaluator-only monitor and incident windows.")
+    ],
+) -> None:
+    """Score detection, alert delay, and RCA from saved triage summaries."""
+    try:
+        truth = TriageLabels.model_validate_json(labels.read_bytes())
+        summaries = {item.id: read_triage_run(runs / item.id) for item in truth.runs}
+        score = score_triage_runs(summaries, truth)
+    except (OSError, ValueError) as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from None
+    typer.echo(score.model_dump_json(indent=2))
 
 
 @app.command("report")

@@ -187,6 +187,48 @@ that map, then run `siops benchmark score`. The prepared inputs do not carry
 the previous investigations, the evaluator labels, or the original run paths.
 Keep `evaluator/` separate when sharing the manifest and bundles.
 
+### Score alerts and RCA end to end
+
+Use the saved `triage.json` from each run, including healthy controls and
+runs with no alerts. Put the summaries at `RUN_ROOT/<id>/triage.json` and
+supply evaluator labels separately.
+
+```sh
+siops benchmark score-triage ./runs ./evaluator/triage-labels.json > e2e-scores.json
+```
+
+For each run, label the time observed by each monitor and any ground-truth
+incident intervals. This example has one monitor and one incident.
+
+```json
+{
+  "runs": [{
+    "id": "run-001",
+    "exposure": [{
+      "monitor": {"name": "request-probe"},
+      "window": {"start": "2026-01-01T00:00:00Z", "end": "2026-01-01T00:10:00Z"}
+    }],
+    "incidents": [{
+      "id": "episode-001",
+      "monitor": {"name": "request-probe"},
+      "window": {"start": "2026-01-01T00:02:00Z", "end": "2026-01-01T00:04:00Z"},
+      "culprits": [{"name": "inventory", "namespace": "shop"}]
+    }]
+  }]
+}
+```
+
+Use `"incidents": []` for a healthy control. Monitor and culprit identities
+match the full recorded service identity, including namespace and environment
+when present. Incident intervals are half-open and cannot overlap on a monitor.
+The first alert for that monitor inside an interval counts as detected. Alerts
+outside intervals and duplicate alerts count against detection precision and F1.
+The false-alert rate per negative hour counts only alerts outside incident
+intervals. The denominator is the total time monitored outside those intervals.
+RCA Top-1 and MRR count missed alerts, unfinished investigations and abstentions
+as misses. The report includes Top-1 conditional on detection and per-incident
+results. Metrics with no denominator are `null`.
+
 ### Compare query budgets
 
 Set `queries` on each replay condition to override the manifest default for

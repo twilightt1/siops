@@ -80,6 +80,15 @@ source telemetry and injection file fingerprints against the mapping.
 Pass a case map limited to the desired source folders to replay a specific
 cohort. The public manifest exposes the known timestamp and the opaque ID.
 
+Use `TriageLabels` and `score_triage_runs` from
+`siops.benchmark_detection` to score detection and RCA from saved
+`TriageRun` summaries. Keys in the run mapping match the evaluator's IDs.
+Declare one continuous exposure per monitor, with start and end timestamps
+for the observed stream. An alert at the final probe timestamp is included
+in the exposed stream. Use separate runs for independently observed
+episodes. Scoring reads the summaries and labels, and does not require
+the bundle or evidence files.
+
 Use `prepare_triage_benchmark` from `siops.benchmark_triage` to prepare
 existing alert bundles. It returns a manifest for known-incident replay and
 records the one-based source run index and original alert ID for each case

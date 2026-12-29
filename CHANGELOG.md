@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0a31
+
+- Added `siops benchmark score-triage` for alert detection, delay, and end-to-end RCA scoring from saved triage or watch summaries and evaluator-only incident windows.
+
 ## 0.1.0a30
 
 - Added `siops benchmark prepare-triage` to turn completed watch or triage captures into benchmark inputs with stable case IDs, original alert windows, and a separate evaluator map.
