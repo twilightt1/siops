@@ -101,7 +101,8 @@ def prepare_rcaeval(
         if error.name != "pyarrow":
             raise
         typer.echo(
-            "Install SIOps with the lab extra to prepare RCAEval bundles.", err=True
+            "Install SIOps with the telemetry extra to prepare RCAEval bundles.",
+            err=True,
         )
         raise typer.Exit(1) from None
     except (OSError, OverflowError, ValueError) as error:
@@ -147,16 +148,20 @@ def predict(
         if error.name not in {"duckdb", "pyarrow"}:
             raise
         typer.echo(
-            "Install SIOps with the lab extra to run benchmark replay.", err=True
+            "Install SIOps with the telemetry extra to run benchmark replay.", err=True
         )
         raise typer.Exit(1) from None
     try:
         spec = BenchmarkManifest.model_validate_json(manifest.read_bytes())
         predict_benchmark(spec, bundles, output, ollama_port=ollama_port)
     except ModuleNotFoundError as error:
-        if error.name not in {"langgraph", "langsmith"}:
+        if error.name == "sklearn":
+            message = "Install SIOps[lab] to use Isolation Forest."
+        elif error.name in {"langgraph", "langsmith"}:
+            message = "Install SIOps with the agent extra to replay model arms."
+        else:
             raise
-        typer.echo("Install SIOps with the agent extra to replay model arms.", err=True)
+        typer.echo(message, err=True)
         raise typer.Exit(1) from None
     except ValidationError as error:
         for problem in error.errors(

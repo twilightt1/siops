@@ -85,7 +85,9 @@ def triage_capture(
     except ModuleNotFoundError as error:
         if error.name not in {"duckdb", "pyarrow"}:
             raise
-        raise typer.BadParameter("triage requires the SIOps[lab] extra") from error
+        raise typer.BadParameter(
+            "triage requires the SIOps[telemetry] extra"
+        ) from error
     except (OSError, ValueError) as error:
         raise typer.BadParameter(str(error)) from error
     typer.echo(result.model_dump_json(indent=2))
@@ -160,6 +162,6 @@ def watch_capture(
     except ModuleNotFoundError as error:
         if error.name != "pyarrow":
             raise
-        raise typer.BadParameter("watch requires the SIOps[lab] extra") from error
+        raise typer.BadParameter("watch requires the SIOps[telemetry] extra") from error
     except (OSError, OverflowError, ValueError) as error:
         raise typer.BadParameter(str(error)) from error

@@ -73,12 +73,13 @@ jobs:
           assert all(name.startswith("siops/") or Path(name).parts[0].endswith(".dist-info")
                      for name in files)
           PY
-          wheel_run=(uv run --no-project --isolated --python "$PYTHON_VERSION" --with ./dist/*.whl --with "siops[lab]")
+          wheel_run=(uv run --no-project --isolated --python "$PYTHON_VERSION" --with ./dist/*.whl --with "siops[telemetry]")
           "${wheel_run[@]}" siops --version
           demo_dir=$(mktemp -d)
           (
             cd "$demo_dir"
-            demo_run=(uv run --no-project --isolated --python "$PYTHON_VERSION" --with "$GITHUB_WORKSPACE"/dist/*.whl --with "siops[lab]")
+            demo_run=(uv run --no-project --isolated --python "$PYTHON_VERSION" --with "$GITHUB_WORKSPACE"/dist/*.whl --with "siops[telemetry]")
+            "${demo_run[@]}" python -c 'from importlib.util import find_spec; assert find_spec("sklearn") is None and find_spec("numpy") is None'
             "${demo_run[@]}" siops demo ./example
             jq -e '.entries | length == 1 and .[0].investigation.candidates[0].service.name == "inventory"' ./example/triage/triage.json
             "${demo_run[@]}" siops unpack ./example/incident.zip ./received
@@ -86,6 +87,13 @@ jobs:
             jq -e '.status == "verified" and .queries == 5 and .verified_queries == 5' verified.json
             "${demo_run[@]}" siops replay ./received alert-0001 ./replayed > replay.json
             jq -e '.status == "matched" and .investigation.candidates[0].service.name == "inventory"' replay.json
+            if "${demo_run[@]}" siops investigate ./received/alert-0001/bundle --detector isolation-forest > no-lab.log 2>&1; then
+              exit 1
+            fi
+            grep -F 'Install SIOps[lab] to use Isolation Forest.' no-lab.log
+            lab_run=(uv run --no-project --isolated --python "$PYTHON_VERSION" --with "$GITHUB_WORKSPACE"/dist/*.whl --with "siops[lab]")
+            "${lab_run[@]}" siops investigate ./received/alert-0001/bundle --detector isolation-forest > isolation.json
+            jq -e '.detector == "isolation-forest"' isolation.json
           )
           sample_dir=$(mktemp -d)
           "${wheel_run[@]}" python examples/make_sample_bundle.py "$sample_dir/sample"
@@ -126,6 +134,12 @@ jobs:
           "${wheel_run[@]}" siops benchmark prepare-rcaeval "$sample_dir/rcaeval" "$sample_dir/prepared" --dataset re2-ob --window-seconds 8
           jq '.arms += [{"name":"graph","mode":"snapshot","ranker":"graph"}]' "$sample_dir/prepared/benchmark.json" > "$sample_dir/benchmark.json"
           "${wheel_run[@]}" siops benchmark predict "$sample_dir/benchmark.json" "$sample_dir/prepared/bundles" "$sample_dir/benchmark"
+          jq '.arms = [{"name":"ml","mode":"snapshot","detector":"isolation-forest"}]' "$sample_dir/prepared/benchmark.json" > "$sample_dir/ml.json"
+          if "${wheel_run[@]}" siops benchmark predict "$sample_dir/ml.json" "$sample_dir/prepared/bundles" "$sample_dir/missing-ml" > "$sample_dir/missing-ml.log" 2>&1; then
+            exit 1
+          fi
+          grep -F 'Install SIOps[lab] to use Isolation Forest.' "$sample_dir/missing-ml.log"
+          test ! -e "$sample_dir/missing-ml"
           "${wheel_run[@]}" siops benchmark score "$sample_dir/benchmark/predictions.json" "$sample_dir/prepared/evaluator/labels.json" > "$sample_dir/scores.json"
           jq -e '[.summaries[] | select(.condition == "full")] | length == 3 and all(.[]; .top1 == 1 and .selective_accuracy == 1 and .queries == 5)' "$sample_dir/scores.json"
           "${wheel_run[@]}" python examples/custom_scheduler.py "$sample_dir/benchmark.json" "$sample_dir/prepared/bundles" "$sample_dir/custom-scheduler"

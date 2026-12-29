@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0a40
+
+- Added the `telemetry` extra for capture, report, and deterministic replay with DuckDB and PyArrow. The `lab` extra still includes those dependencies and scikit-learn for Isolation Forest.
+
 ## 0.1.0a39
 
 - Added a service dependency view to the offline incident report. Explore each service's observed callers and callees, or inspect the full edge table.

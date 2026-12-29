@@ -103,7 +103,7 @@ def investigate_agent(
         if error.name != "duckdb":
             raise
         typer.echo(
-            "Install SIOps with the lab extra to run an investigation.", err=True
+            "Install SIOps with the telemetry extra to run an investigation.", err=True
         )
         raise typer.Exit(code=1) from None
 

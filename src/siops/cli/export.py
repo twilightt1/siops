@@ -24,7 +24,9 @@ def export_run(
     except ModuleNotFoundError as error:
         if error.name not in {"duckdb", "pyarrow"}:
             raise
-        raise typer.BadParameter("export requires the SIOps[lab] extra") from error
+        raise typer.BadParameter(
+            "export requires the SIOps[telemetry] extra"
+        ) from error
     except (OSError, ValueError) as error:
         raise typer.BadParameter(str(error)) from error
     typer.echo(output)

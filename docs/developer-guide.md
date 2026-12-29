@@ -34,8 +34,8 @@ The [runnable ranker example](../examples/custom_ranker.py) uses trace dependenc
 
 ```sh
 sample_dir=$(mktemp -d)
-uv run --locked --extra lab python examples/make_sample_bundle.py "$sample_dir/sample"
-uv run --locked --extra lab python examples/custom_ranker.py "$sample_dir/sample"
+uv run --locked --extra telemetry python examples/make_sample_bundle.py "$sample_dir/sample"
+uv run --locked --extra telemetry python examples/custom_ranker.py "$sample_dir/sample"
 ```
 
 The sample returns `ranked` with `inventory` first and names `downstream-example` as the ranker.
@@ -73,14 +73,14 @@ uses the rows already returned within the current query budget.
 ## Benchmark replay
 
 Use `fetch_rcaeval_source` from `siops.benchmark_rcaeval_source` to fetch a
-supported cohort from a pinned Hugging Face commit without the lab extra.
+supported cohort from a pinned Hugging Face commit without the telemetry extra.
 It stages the required files, verifies upstream Git object IDs or LFS
 SHA-256 digests, and records per-file SHA-256 values in `rcaeval-source.json`.
 Keep the fetched source directory on the evaluator side. Preparation checks
 the receipt when present and preserves it under `evaluator/`.
 
 Use `prepare_rcaeval_benchmark` and `RCAEvalDataset` from
-`siops.benchmark_prepare` with the lab extra to create a benchmark from
+`siops.benchmark_prepare` with the telemetry extra to create a benchmark from
 extracted RCAEval Parquet cases. The SDK writes a new directory with the
 public manifest and normalized bundles alongside an evaluator directory.
 Use `RCAEvalCaseMap.model_validate_json` to reopen the evaluator's case
@@ -108,7 +108,7 @@ bundle files. It does not rerun alert detection or use the original rankings
 to choose a new query.
 
 Use `BenchmarkManifest` from `siops.benchmark` and `predict_benchmark` from
-`siops.benchmark_replay` to replay Incident Bundles with installed lab
+`siops.benchmark_replay` to replay Incident Bundles with installed telemetry
 dependencies. Use `PredictionLedger`, `BenchmarkLabels`, and
 `score_benchmark` from `siops.benchmark` to evaluate saved predictions.
 

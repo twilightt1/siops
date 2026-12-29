@@ -17,7 +17,7 @@ def run_demo(
     except ModuleNotFoundError as error:
         if error.name not in {"duckdb", "pyarrow"}:
             raise
-        raise typer.BadParameter("demo requires the SIOps[lab] extra") from error
+        raise typer.BadParameter("demo requires the SIOps[telemetry] extra") from error
     except (OSError, ValueError) as error:
         raise typer.BadParameter(str(error)) from error
 

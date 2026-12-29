@@ -18,7 +18,9 @@ def report_triage(
     except ModuleNotFoundError as error:
         if error.name != "duckdb":
             raise
-        raise typer.BadParameter("report requires the SIOps[lab] extra") from error
+        raise typer.BadParameter(
+            "report requires the SIOps[telemetry] extra"
+        ) from error
     except (OSError, ValueError) as error:
         raise typer.BadParameter(str(error)) from error
     typer.echo(output)

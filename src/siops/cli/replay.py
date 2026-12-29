@@ -21,7 +21,9 @@ def replay_alert(
     except ModuleNotFoundError as error:
         if error.name != "duckdb":
             raise
-        raise typer.BadParameter("replay requires the SIOps[lab] extra") from error
+        raise typer.BadParameter(
+            "replay requires the SIOps[telemetry] extra"
+        ) from error
     except (OSError, ValueError) as error:
         raise typer.BadParameter(str(error)) from error
     typer.echo(result.model_dump_json(indent=2))

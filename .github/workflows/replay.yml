@@ -39,7 +39,7 @@ jobs:
           version: '0.13.5'
           python-version: '3.12'
       - name: Install locked dependencies
-        run: uv sync --locked --extra lab --no-dev
+        run: uv sync --locked --extra telemetry --no-dev
       - name: Create replay directory
         run: printf 'REPLAY_DIR=%s\n' "$(mktemp -d "$RUNNER_TEMP/siops-otel-replay.XXXXXX")" >> "$GITHUB_ENV"
       - name: Predict from public probe recordings

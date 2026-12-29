@@ -32,7 +32,7 @@ def investigate_bundle(
         if error.name not in {"duckdb", "pyarrow"}:
             raise
         typer.echo(
-            "Install SIOps with the lab extra to investigate a bundle.", err=True
+            "Install SIOps with the telemetry extra to investigate a bundle.", err=True
         )
         raise typer.Exit(code=1) from None
 
@@ -47,7 +47,13 @@ def investigate_bundle(
     reference, incident = incident_windows(
         reader.incident, incident_at, reference_end=reference_end
     )
-    result = make_engine(detector, ranker).investigate(
-        reader, reference=reference, incident=incident
-    )
+    try:
+        result = make_engine(detector, ranker).investigate(
+            reader, reference=reference, incident=incident
+        )
+    except ModuleNotFoundError as error:
+        if error.name != "sklearn":
+            raise
+        typer.echo("Install SIOps[lab] to use Isolation Forest.", err=True)
+        raise typer.Exit(1) from None
     typer.echo(result.model_dump_json(indent=2))

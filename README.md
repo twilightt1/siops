@@ -6,10 +6,10 @@ The [research report](https://github.com/twilightt1/siops/blob/v0.1.0a8/docs/res
 
 ## Install the alpha
 
-From a Python 3.11 or 3.12 virtual environment, install the [release wheel](https://github.com/twilightt1/siops/releases/tag/v0.1.0a39) with the telemetry tools.
+From a Python 3.11 or 3.12 virtual environment, install the [release wheel](https://github.com/twilightt1/siops/releases/tag/v0.1.0a40) with the telemetry tools.
 
 ```sh
-python -m pip install 'siops[lab] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a39/siops-0.1.0a39-py3-none-any.whl'
+python -m pip install 'siops[telemetry] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a40/siops-0.1.0a40-py3-none-any.whl'
 siops --version
 siops demo ./siops-demo
 ```
@@ -33,7 +33,7 @@ Use the generated `probes.jsonl` and `otlp/` directory to try the input side of 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run these commands from the repository root.
 
 ```sh
-uv sync --locked --extra lab --python 3.12
+uv sync --locked --no-dev --extra telemetry --python 3.12
 uv run --no-sync siops demo "$(mktemp -d)/siops-demo"
 ```
 
@@ -59,7 +59,7 @@ To share results from another installation or benchmark run, use the [reproducti
 
 ## Read a local RCAEval case
 
-With the `lab` extra installed, call `load_re2_ob_case(directory, incident_id=opaque_id)` from `siops.adapters.rcaeval` for an extracted RE2-OnlineBoutique Parquet case. Use its `incident` and `reader` to query the bounded observation window. The evaluator can call `read_re2_ob_ground_truth` separately with the same ID.
+With the `telemetry` extra installed, call `load_re2_ob_case(directory, incident_id=opaque_id)` from `siops.adapters.rcaeval` for an extracted RE2-OnlineBoutique Parquet case. Use its `incident` and `reader` to query the bounded observation window. The evaluator can call `read_re2_ob_ground_truth` separately with the same ID.
 
 Set `SIOPS_RE2_OB_ROOT` to the local dataset root when running `pytest` to exercise all 90 cases in the snapshot.
 
@@ -73,10 +73,10 @@ Open a bundle with `ReplayReader.from_bundle(destination)` from `siops.telemetry
 
 Use `reader.with_missing_telemetry(seed=4101, percent=30)` to open an independent replay variant over the same Parquet files. It samples `floor(percent × service–modality cells / 100)` without replacement. A masked service-specific query returns `unavailable`. Cross-service queries exclude masked rows before applying the limit, and service inventory stays visible. The evaluator can reproduce the mask with `siops.telemetry.missing.sample_missing_cells`.
 
-Inspect one public bundle with the `lab` extra installed.
+Inspect one public bundle with the `telemetry` extra installed.
 
 ```sh
-uv run --extra lab siops inspect ./incident-0042 --seed 4101
+uv run --extra telemetry siops inspect ./incident-0042 --seed 4101
 ```
 
 The JSON shows the observation window, service inventory, stored row counts and the seed mask totals. `--mask-percent` overrides the default of 30. Skip `--seed` for baseline metadata. Keep ground truth in the separate evaluator index.
@@ -95,15 +95,15 @@ data was already unavailable.
 ## Run offline RCA
 
 ```sh
-uv run --extra lab siops investigate ./incident-0042 --detector robust --ranker graph
+uv run --extra telemetry siops investigate ./incident-0042 --detector robust --ranker graph
 ```
 
-The command compares telemetry before and after the observation midpoint. Set `--incident-at` to use another timezone-aware event marker. The detectors are `robust` and `isolation-forest`, and the rankers are `anomaly`, `temporal` and `graph`. JSON output includes ranked services, metric shifts, trace edges and truncation indicators. No API key is required.
+The command compares telemetry before and after the observation midpoint. Set `--incident-at` to use another timezone-aware event marker. Use the `lab` extra when selecting `--detector isolation-forest`. The default detector is `robust`, and the rankers are `anomaly`, `temporal` and `graph`. JSON output includes ranked services, metric shifts, trace edges and truncation indicators. No API key is required.
 
 Run the deterministic investigation workflow with a query cap and an evidence directory.
 
 ```sh
-uv run --extra lab siops agent ./incident-0042 --queries 5 --evidence-dir ./run/evidence
+uv run --extra telemetry siops agent ./incident-0042 --queries 5 --evidence-dir ./run/evidence
 ```
 
 The default fixed policy uses a preset query order. `--policy adaptive` selects each subsequent query from the evidence received so far. Both use the same evidence scoring. `--mask-seed` applies the 30% replay mask. The report links the observed candidates to saved query responses by artifact ID and records abstention, tool calls and the stop reason.
@@ -119,7 +119,7 @@ When a known healthy period ends before the incident, pass its end time with `--
 `--policy coverage` uses an initial count of 80% of the query budget, rounded up, when you omit `--explore-services`. For local model reasoning, install the `agent` extra and run Ollama on `127.0.0.1` with a model already installed.
 
 ```sh
-uv run --extra lab --extra agent siops agent ./incident-0042 --policy coverage \
+uv run --extra telemetry --extra agent siops agent ./incident-0042 --policy coverage \
   --reasoner hybrid --model qwen3.5:9b --evidence-dir ./run/evidence
 ```
 
@@ -133,7 +133,7 @@ score. The default substring is `error`.
 
 ## Benchmark replay
 
-Use the wheel with the `lab` extra from the quickstart. To try the pipeline
+Use the wheel with the `telemetry` extra from the quickstart. A snapshot arm that selects `isolation-forest` requires the `lab` extra. To try the pipeline
 with two real cases, fetch a small subset of the pinned [RCAEval Parquet
 source](https://huggingface.co/datasets/phamquiluan/RCAEval/tree/8b6c06a7a15bcecdbf70b611a13b789c5925dc17).
 
@@ -263,7 +263,7 @@ simulation over stored event times. The bundles do not need arrival timestamps.
 
 ### Build a manifest from your bundles
 
-Run `siops benchmark predict` with the `lab` extra and a label-free manifest. Store
+Run `siops benchmark predict` with the `telemetry` extra and a label-free manifest. Store
 each bundle under its opaque case ID. The following example uses the synthetic
 quickstart bundle. Set `BUNDLE_ROOT` to a directory containing that bundle as
 `quickstart-001/`, or generate it directly at that path.
@@ -339,7 +339,7 @@ manifest fields and artifact layout.
 ### Try a Python query scheduler
 
 Run [the scheduler example](examples/custom_scheduler.py) from the checkout
-with a prepared benchmark and the `lab` extra.
+with a prepared benchmark and the `telemetry` extra.
 
 ```sh
 python examples/custom_scheduler.py ./prepared/benchmark.json ./prepared/bundles ./custom-run
@@ -444,7 +444,7 @@ windows and an explicitly reported query budget for a fair comparison.
 With Bash, Git and Docker Compose 2.24.4 or later, run this from the SIOps checkout.
 
 ```sh
-uv sync --locked --extra lab --python 3.12
+uv sync --locked --no-dev --extra telemetry --python 3.12
 demo_dir=$(mktemp -d)
 git clone --depth 1 --branch 3.2.0 \
   https://github.com/open-telemetry/opentelemetry-demo.git "$demo_dir/upstream"
@@ -463,8 +463,8 @@ The [Live Cart demo workflow](.github/workflows/live-demo.yml) runs the same wal
 For probe-driven investigations, feed timestamped HTTP outcomes and local Collector exports to `siops triage`. Open the resulting alert summary, ranked candidates, query ledger and trace dependencies with `siops report`.
 
 ```sh
-uv run --extra lab siops triage ./probes.jsonl ./otlp ./triage-run
-uv run --extra lab siops report ./triage-run ./incident-report.html
+uv run --extra telemetry siops triage ./probes.jsonl ./otlp ./triage-run
+uv run --extra telemetry siops report ./triage-run ./incident-report.html
 uv run siops verify ./triage-run
 ```
 
@@ -489,10 +489,10 @@ capture. For a saved Parquet source use
 ### Export and replay on another machine
 
 ```sh
-uv run --extra lab siops export ./triage-run ./incident.zip
+uv run --extra telemetry siops export ./triage-run ./incident.zip
 uv run siops unpack ./incident.zip ./received
-uv run --extra lab siops inspect ./received/alert-0001/bundle
-uv run --extra lab siops replay ./received alert-0001 ./replayed
+uv run --extra telemetry siops inspect ./received/alert-0001/bundle
+uv run --extra telemetry siops replay ./received alert-0001 ./replayed
 ```
 
 Open `received/report.html` in a browser. The `replay` command reruns a saved alert with the recorded policy, windows, query budget, and service priorities. It returns `matched` when the query evidence, candidate ranking, and investigation outcome agree, ignoring elapsed seconds. It returns `different` with exit code 1 if the replay changes any of those results.

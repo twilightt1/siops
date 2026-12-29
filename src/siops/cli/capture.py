@@ -40,7 +40,9 @@ def capture_otlp(
     except ModuleNotFoundError as error:
         if error.name != "pyarrow":
             raise
-        raise typer.BadParameter("capture requires the SIOps[lab] extra") from error
+        raise typer.BadParameter(
+            "capture requires the SIOps[telemetry] extra"
+        ) from error
     except (OSError, ValueError) as error:
         raise typer.BadParameter(str(error)) from error
     typer.echo(reader.incident.model_dump_json())

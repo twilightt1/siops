@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "SIOps"
-version = "0.1.0a39"
+version = "0.1.0a40"
 description = "Python toolkit for root cause analysis of microservice incidents."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -14,7 +14,8 @@ dependencies = ["pydantic>=2.11,<3", "typer>=0.16,<1"]
 
 [project.optional-dependencies]
 agent = ["langgraph>=1,<2"]
-lab = ["duckdb>=1.4,<2", "pyarrow>=26,<28", "scikit-learn>=1.6,<2"]
+lab = ["siops[telemetry]", "scikit-learn>=1.6,<2"]
+telemetry = ["duckdb>=1.4,<2", "pyarrow>=26,<28"]
 
 [project.scripts]
 siops = "siops.cli:app"

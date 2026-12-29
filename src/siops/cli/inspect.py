@@ -39,7 +39,9 @@ def inspect_bundle(
     except ModuleNotFoundError as error:
         if error.name not in {"pyarrow", "duckdb"}:
             raise
-        typer.echo("Install SIOps with the lab extra to inspect a bundle.", err=True)
+        typer.echo(
+            "Install SIOps with the telemetry extra to inspect a bundle.", err=True
+        )
         raise typer.Exit(code=1) from None
 
     try:
