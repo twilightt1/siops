@@ -6,10 +6,10 @@ See the [evaluation guide](EVALUATION.md) for benchmark protocols and results.
 
 ## Install the alpha
 
-From a Python 3.11 or 3.12 virtual environment, install the [release wheel](https://github.com/twilightt1/siops/releases/tag/v0.1.0a41) with the telemetry tools.
+From a Python 3.11 or 3.12 virtual environment, install the [v0.1.0a42 release wheel](https://github.com/twilightt1/siops/releases/tag/v0.1.0a42) with the telemetry tools. Run the demo in a working directory where SIOps can create its output folders.
 
 ```sh
-python -m pip install 'siops[telemetry] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a41/siops-0.1.0a41-py3-none-any.whl'
+python -m pip install 'siops[telemetry] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a42/siops-0.1.0a42-py3-none-any.whl'
 siops --version
 siops demo ./siops-demo
 ```
@@ -23,6 +23,7 @@ The demo also saves `./siops-demo/incident.zip` with the report, verified eviden
 ```sh
 siops unpack ./siops-demo/incident.zip ./received
 siops inspect ./received/alert-0001/bundle
+siops verify ./received
 siops replay ./received alert-0001 ./replayed
 ```
 
@@ -55,7 +56,7 @@ GitHub Actions runs these checks on Python 3.11 and 3.12. The source distributio
 
 The [dependency audit workflow](https://github.com/twilightt1/siops/actions/workflows/dependency-audit.yml) also checks the lockfile weekly on the default branch. Maintainers can run it manually from GitHub Actions.
 
-The [public release smoke workflow](.github/workflows/release-smoke.yml) checks the uploaded artifact hashes, rebuilds the wheel from the published source distribution, and compares package files, project metadata, and entry points. It also reruns the installed demo on Linux, macOS, and Windows with Python 3.11 and 3.12.
+The [public release smoke workflow](https://github.com/twilightt1/siops/actions/workflows/release-smoke.yml) checks the uploaded artifact hashes, rebuilds the wheel from the published source distribution, and compares package files, project metadata, and entry points. It also reruns the installed demo on Linux, macOS, and Windows with Python 3.11 and 3.12.
 
 See [Contributing](CONTRIBUTING.md) to reproduce a problem or prepare a change. The [architecture guide](docs/architecture.md) follows an incident from alert to replay. The [developer guide](docs/developer-guide.md) covers telemetry readers, detectors, rankers, and query schedulers.
 
@@ -146,6 +147,7 @@ Use the `received` directory from [the installed quickstart](#install-the-alpha)
 ```sh
 siops benchmark prepare-triage ./prepared ./received
 siops benchmark predict ./prepared/benchmark.json ./prepared/bundles ./benchmark-run
+siops benchmark verify ./benchmark-run
 ```
 
 The demo generates an inventory fault. Save the following as `label_demo.py` in the same working directory to assign that known cause to the opaque case ID.
@@ -394,7 +396,7 @@ reference-period telemetry. See the [SDK guide](docs/developer-guide.md#query-sc
 
 ### Verify benchmark evidence
 
-SIOps 0.1.0a41 can check the agent query artifacts in a saved
+SIOps can check the agent query artifacts in a saved
 prediction run before scoring it.
 
 ```sh
