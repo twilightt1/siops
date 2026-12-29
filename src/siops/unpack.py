@@ -15,6 +15,8 @@ from siops.triage_bundle import (
 )
 from siops.verification import read_triage_run, verify_triage_evidence
 
+DEFAULT_MAX_UNPACK_BYTES = 1024**3
+
 
 def _read_checksums(archive: ZipFile) -> tuple[bytes, dict[str, str]]:
     members = archive.infolist()
@@ -53,6 +55,14 @@ def _read_checksums(archive: ZipFile) -> tuple[bytes, dict[str, str]]:
     if checksums.keys() != names:
         raise ValueError("SHA256SUMS does not cover exactly the archive files")
     return raw, checksums
+
+
+def _check_size(archive: ZipFile, max_bytes: int) -> None:
+    total_bytes = sum(member.file_size for member in archive.infolist())
+    if total_bytes > max_bytes:
+        raise ValueError(
+            f"archive exceeds unpack limit of {max_bytes:,} expanded bytes"
+        )
 
 
 def _unpack(archive: ZipFile, staging: Path) -> None:
@@ -102,8 +112,12 @@ def _unpack(archive: ZipFile, staging: Path) -> None:
     (staging / "SHA256SUMS").write_bytes(raw_checksums)
 
 
-def unpack_triage_run(source: Path, output: Path) -> Path:
-    """Publish the unpacked snapshot only after verifying file hashes and evidence."""
+def unpack_triage_run(
+    source: Path, output: Path, *, max_bytes: int = DEFAULT_MAX_UNPACK_BYTES
+) -> Path:
+    """Verify and publish a snapshot within the expanded archive byte budget."""
+    if max_bytes < 1:
+        raise ValueError("the unpack limit must be a positive number of bytes")
     if output.exists() or output.is_symlink():
         raise FileExistsError(output)
     with TemporaryDirectory(dir=output.parent, prefix=".siops-unpack-") as temporary:
@@ -111,6 +125,7 @@ def unpack_triage_run(source: Path, output: Path) -> Path:
         staging.mkdir()
         try:
             with ZipFile(source) as archive:
+                _check_size(archive, max_bytes)
                 _unpack(archive, staging)
         except (
             BadZipFile,

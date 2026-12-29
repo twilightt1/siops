@@ -45,3 +45,29 @@ def test_unpack_rejects_a_damaged_or_incomplete_export(tmp_path: Path) -> None:
         assert message in result.output
         assert not received.exists()
     assert not list(tmp_path.glob(".siops-unpack-*"))
+
+
+def test_unpack_enforces_an_expanded_byte_budget(tmp_path: Path) -> None:
+    demo = tmp_path / "demo"
+    create_demo(demo)
+    archive = demo / "incident.zip"
+    with ZipFile(archive) as zipped:
+        expanded_bytes = sum(member.file_size for member in zipped.infolist())
+
+    receiver = CliRunner()
+    rejected = tmp_path / "rejected"
+    over_limit = receiver.invoke(
+        app,
+        ["unpack", str(archive), str(rejected), "--max-bytes", str(expanded_bytes - 1)],
+    )
+    assert over_limit.exit_code == 2, over_limit.output
+    assert "archive exceeds unpack limit" in over_limit.output
+    assert not rejected.exists()
+    assert not list(tmp_path.glob(".siops-unpack-*"))
+
+    accepted = tmp_path / "accepted"
+    at_limit = receiver.invoke(
+        app, ["unpack", str(archive), str(accepted), "--max-bytes", str(expanded_bytes)]
+    )
+    assert at_limit.exit_code == 0, at_limit.output
+    assert (accepted / "triage.json").is_file()
