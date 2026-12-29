@@ -175,6 +175,10 @@ class Investigator:
         self._raw_detector = RobustDetector()
 
     @property
+    def preserve_metric_attributes(self) -> bool:
+        return self._detector.preserve_attributes
+
+    @property
     def _uses_trace_error_evidence(self) -> bool:
         return self.policy in (Policy.TRACE_CHALLENGER, Policy.TRACE_FALLBACK)
 

@@ -84,8 +84,8 @@ jobs:
             "${demo_run[@]}" python -m zipfile -e ./example/incident.zip ./received
             "${demo_run[@]}" siops verify ./received > verified.json
             jq -e '.status == "verified" and .queries == 5 and .verified_queries == 5' verified.json
-            "${demo_run[@]}" siops agent ./received/alert-0001/bundle --evidence-dir ./replayed > replay.json
-            jq -e '.candidates[0].service.name == "inventory"' replay.json
+            "${demo_run[@]}" siops replay ./received alert-0001 ./replayed > replay.json
+            jq -e '.status == "matched" and .investigation.candidates[0].service.name == "inventory"' replay.json
           )
           sample_dir=$(mktemp -d)
           "${wheel_run[@]}" python examples/make_sample_bundle.py "$sample_dir/sample"

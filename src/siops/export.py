@@ -37,7 +37,8 @@ def _copy_incident(
             update={
                 "investigation": strip_evidence_content(
                     report, entry.incident_id, evidence, saved_evidence
-                )
+                ),
+                "replay_settings": None,
             }
         )
     saved_evidence.mkdir()

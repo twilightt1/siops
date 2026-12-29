@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0a37
+
+- Added `siops replay` to rerun a saved deterministic triage or watch alert with its recorded settings and compare its queries, evidence, and ranking with the original report.
+
 ## 0.1.0a36
 
 - Added `siops demo` to generate a synthetic OpenTelemetry incident, run probe-driven triage, and save an HTML report and a verified replay archive from the installed wheel.

@@ -364,6 +364,7 @@ def test_stripped_archive_removes_content_and_keeps_verifiable_replay(
     (shared,) = TriageRun.model_validate_json(
         (extracted / "triage.json").read_bytes()
     ).entries
+    assert shared.replay_settings is None
     after = shared.investigation
     assert after is not None and after.log_contains is None
     assert [item.score for item in after.candidates] == [

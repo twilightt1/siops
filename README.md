@@ -6,10 +6,10 @@ The [research report](https://github.com/twilightt1/siops/blob/v0.1.0a8/docs/res
 
 ## Install the alpha
 
-From a Python 3.11 or 3.12 virtual environment, install the [release wheel](https://github.com/twilightt1/siops/releases/tag/v0.1.0a36) with the telemetry tools.
+From a Python 3.11 or 3.12 virtual environment, install the [release wheel](https://github.com/twilightt1/siops/releases/tag/v0.1.0a37) with the telemetry tools.
 
 ```sh
-python -m pip install 'siops[lab] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a36/siops-0.1.0a36-py3-none-any.whl'
+python -m pip install 'siops[lab] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a37/siops-0.1.0a37-py3-none-any.whl'
 siops --version
 siops demo ./siops-demo
 ```
@@ -22,7 +22,7 @@ The demo also saves `./siops-demo/incident.zip` with the report, verified eviden
 python -m zipfile -e ./siops-demo/incident.zip ./received
 siops verify ./received
 siops inspect ./received/alert-0001/bundle
-siops agent ./received/alert-0001/bundle --evidence-dir ./replayed
+siops replay ./received alert-0001 ./replayed
 ```
 
 Use the generated `probes.jsonl` and `otlp/` directory to try the input side of the same workflow with `siops triage`. The demo requires no external telemetry, model or API key.
@@ -475,9 +475,14 @@ uv run --extra lab siops export ./triage-run ./incident.zip
 unzip ./incident.zip -d ./received
 uv run siops verify ./received
 uv run --extra lab siops inspect ./received/alert-0001/bundle
+uv run --extra lab siops replay ./received alert-0001 ./replayed
 ```
 
-Open `received/report.html` in a browser. Use `siops agent` on an exported alert bundle to run a new investigation. The archive includes normalized telemetry and query responses as recorded, which can contain sensitive data. It packages the referenced evidence and bundle files, and it includes `SHA256SUMS` for checking the extracted files.
+Open `received/report.html` in a browser. The `replay` command reruns a saved alert with the recorded policy, windows, query budget, and service priorities. It returns `matched` when the query evidence, candidate ranking, and investigation outcome agree, ignoring elapsed seconds. It returns `different` with exit code 1 if the replay changes any of those results.
+
+This command requires settings saved by SIOps v0.1.0a37 or later with a built-in deterministic policy. Use `siops agent` on the exported bundle to run a new investigation with older captures or outputs transformed by `export --strip-content`.
+
+The archive includes normalized telemetry and query responses as recorded, which can contain sensitive data. It packages the referenced evidence and bundle files, and it includes `SHA256SUMS` for checking the extracted files.
 
 Use `siops export ./triage-run ./shared.zip --strip-content` to remove
 log bodies and severity text, replace span names, clear log query filters,
@@ -485,8 +490,8 @@ and drop telemetry attributes except normalized trace status. It keeps
 numeric measurements, metric names, service identities, timestamps, and
 trace/span identifiers. Review those retained fields before sharing.
 The export rebuilds evidence checksums and citations for the stripped records.
-The report keeps the original outcomes and labels the export; replay the
-stripped bundle to rerun the investigation on the reduced inputs. The saved
+The report keeps the original outcomes and labels the export. Use
+`siops agent` on the stripped bundle to investigate the reduced inputs. The saved
 source run stays intact.
 
 Each line in the probe log carries a timezone-aware `observed_at`, a `service` identity object, and an HTTP `status` or `null` for transport failure. The default opens an alert after two consecutive 5xx or failed probes and closes it after two responses below 500. A gap longer than ten seconds resets a streak. The workflow uses 30 seconds of telemetry on either side of detection and five fixed queries. Run triage after the Collector has flushed the window.
@@ -501,7 +506,7 @@ siops probe http://127.0.0.1:8080/health ./probes.jsonl --service storefront
 
 `probe` sends a GET every two seconds by default. It records HTTP status codes, including redirects without following them. Transport failures produce a null status. `--interval` controls the minimum time between request starts. `--timeout` sets the socket timeout. Use `--samples` to end after a fixed number of outcomes or press Ctrl+C to stop. Keep the probe running through the post-alert window so the watcher has enough history to investigate.
 
-Both `triage` and `watch` accept repeatable `--prioritize-service` options. Each alert resolves the ordered names or JSON service identities against its captured inventory. Missing or ambiguous choices are skipped for that alert. Replay an exported bundle with `siops agent` using the same query budget, windows and priority order for the services present in the bundle.
+Both `triage` and `watch` accept repeatable `--prioritize-service` options. Each alert resolves the ordered names or JSON service identities against its captured inventory. Missing or ambiguous choices are skipped for that alert. Replay uses the resolved identities saved for each alert.
 
 ```sh
 siops watch ./probes.jsonl ./otlp ./live-run \

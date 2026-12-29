@@ -5,9 +5,9 @@ from datetime import datetime, timedelta
 from math import isfinite
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 
 from siops.adapters.otlp import OTLPFileReader
 from siops.agent.evidence import EvidenceStore
@@ -24,6 +24,14 @@ from siops.telemetry import Incident, ServiceId, TelemetryReader, TimeWindow
 from siops.telemetry.models import TelemetryModel
 
 
+class ReplaySettings(TelemetryModel):
+    """Recorded investigation settings not included in the query report."""
+
+    priorities: tuple[ServiceId, ...]
+    preserve_metric_attributes: bool
+    record_limit: Annotated[int, Field(strict=True, ge=1)]
+
+
 class TriageEntry(TelemetryModel):
     incident_id: str
     alert: Alert
@@ -35,6 +43,7 @@ class TriageEntry(TelemetryModel):
         "missing_telemetry",
     ]
     investigation: InvestigationReport | None = None
+    replay_settings: ReplaySettings | None = None
 
     @model_validator(mode="after")
     def _check_investigation(self) -> Self:
@@ -170,18 +179,33 @@ class TriageSession:
                 timeout_seconds=self._options.timeout_seconds,
                 as_of=entry.window.end,
             )
+            priorities = resolve_priorities(
+                self._prioritize_services, services, strict=False
+            )
             result = self._investigator.run(
                 tools,
                 services,
                 reference=TimeWindow(start=entry.window.start, end=pivot),
                 incident=TimeWindow(start=pivot, end=entry.window.end),
-                priorities=resolve_priorities(
-                    self._prioritize_services, services, strict=False
-                ),
+                priorities=priorities,
             )
             case.rename(destination / entry.incident_id)
+        settings = None
+        if (
+            type(self._investigator) is Investigator
+            and self._investigator.scheduler is None
+        ):
+            settings = ReplaySettings(
+                priorities=tuple(priorities),
+                preserve_metric_attributes=self._investigator.preserve_metric_attributes,
+                record_limit=self._investigator.record_limit,
+            )
         return entry.model_copy(
-            update={"status": "investigated", "investigation": result}
+            update={
+                "status": "investigated",
+                "investigation": result,
+                "replay_settings": settings,
+            }
         )
 
     def _capture(
