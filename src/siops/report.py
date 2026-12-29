@@ -6,20 +6,11 @@ from pathlib import Path
 
 from siops._html_report import table, write_report
 from siops.rca.rankers import build_dependencies
+from siops.report_topology import TOPOLOGY_STYLE, dependency_graph, service_label
 from siops.telemetry import Availability, ServiceId, TimeWindow, TraceQuery
 from siops.telemetry.replay import ReplayReader
 from siops.triage import TriageEntry
 from siops.verification import check_call_artifact, evidence_store, read_triage_run
-
-
-def _service(service: ServiceId) -> str:
-    return escape(
-        " / ".join(
-            part
-            for part in (service.environment, service.namespace, service.name)
-            if part
-        )
-    )
 
 
 def _stamp(value: datetime) -> str:
@@ -50,18 +41,13 @@ def _topology(case: Path, entry: TriageEntry) -> str:
     )
     if traces.truncated:
         counts += " Span limit reached."
-    topology = (
-        table(
-            ("Caller", "Callee", "Calls"),
-            [
-                (_service(edge.caller), _service(edge.callee), str(edge.calls))
-                for edge in edges
-            ],
-        )
-        if edges
-        else '<p class="hint">No cross-service parent links found.</p>'
+    candidates = entry.investigation.candidates if entry.investigation else ()
+    graph = dependency_graph(
+        edges,
+        entry.incident_id,
+        (candidate.service for candidate in candidates),
     )
-    return f'<p class="hint">{counts}</p>{topology}'
+    return f'<p class="hint">{counts}</p>{graph}'
 
 
 def _investigation(case: Path, entry: TriageEntry) -> str:
@@ -91,7 +77,7 @@ def _investigation(case: Path, entry: TriageEntry) -> str:
         audit.append(
             (
                 f'<span id="{entry.incident_id}-call-{call.number}">{call.number}</span>',
-                _service(call.service),
+                service_label(call.service),
                 escape(call.signal.value),
                 escape(str(call.status)) + (" · late" if call.late else ""),
                 f"<code>{escape(artifact.artifact_id)}</code><br><small>{state}</small>"
@@ -113,7 +99,11 @@ def _investigation(case: Path, entry: TriageEntry) -> str:
             else:
                 links.append(state)
         rankings.append(
-            (_service(candidate.service), f"{candidate.score:.3f}", ", ".join(links))
+            (
+                service_label(candidate.service),
+                f"{candidate.score:.3f}",
+                ", ".join(links),
+            )
         )
     ranking = (
         table(("Candidate", "Score", "Evidence"), rankings)
@@ -143,7 +133,7 @@ def render_triage_report(run_dir: Path, destination: Path) -> Path:
         nav.append(f'<a href="#{case_id}">{case_id}</a>')
         sections.append(
             f'<section id="{case_id}"><h2>{case_id}</h2>'
-            f'<p class="hint">{state} · {_service(entry.alert.service)}</p>'
+            f'<p class="hint">{state} · {service_label(entry.alert.service)}</p>'
             '<dl class="meta">'
             f"<div><dt>Detected at</dt><dd>{_stamp(entry.alert.detected_at)}</dd></div>"
             f"<div><dt>Recovered at</dt><dd>{_stamp(end) if end else 'Open'}</dd></div>"
@@ -168,4 +158,5 @@ def render_triage_report(run_dir: Path, destination: Path) -> Path:
         f'<p class="subtitle">{count} {"alert" if count == 1 else "alerts"} · '
         f"{run.failures} consecutive failures to open · {run.recoveries} responses to close</p>"
         f"{content_note}</header>{navigation}{content}",
+        extra_style=TOPOLOGY_STYLE,
     )

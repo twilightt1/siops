@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0a39
+
+- Added a service dependency view to the offline incident report. Explore each service's observed callers and callees, or inspect the full edge table.
+
 ## 0.1.0a38
 
 - Added `siops unpack` to check ZIP contents against the saved hashes and triage ledger before making the report, evidence, and replay bundles available.

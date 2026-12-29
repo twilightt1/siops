@@ -24,6 +24,9 @@ def test_demo_shares_a_verified_replay(tmp_path: Path) -> None:
     assert entry.investigation.candidates[0].service.name == "inventory"
     report = (output / "report.html").read_text(encoding="utf-8")
     assert "Trace dependencies" in report and "Verified" in report
+    assert 'name="trace-alert-0001" open><summary>inventory</summary>' in report
+    assert 'href="#alert-0001-trace-1">checkout</a>' in report
+    assert "All observed edges (1)" in report
 
     received = tmp_path / "received"
     with ZipFile(output / "incident.zip") as archive:

@@ -6,15 +6,17 @@ The [research report](https://github.com/twilightt1/siops/blob/v0.1.0a8/docs/res
 
 ## Install the alpha
 
-From a Python 3.11 or 3.12 virtual environment, install the [release wheel](https://github.com/twilightt1/siops/releases/tag/v0.1.0a38) with the telemetry tools.
+From a Python 3.11 or 3.12 virtual environment, install the [release wheel](https://github.com/twilightt1/siops/releases/tag/v0.1.0a39) with the telemetry tools.
 
 ```sh
-python -m pip install 'siops[lab] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a38/siops-0.1.0a38-py3-none-any.whl'
+python -m pip install 'siops[lab] @ https://github.com/twilightt1/siops/releases/download/v0.1.0a39/siops-0.1.0a39-py3-none-any.whl'
 siops --version
 siops demo ./siops-demo
 ```
 
 The demo runs offline and uses synthetic probes and OTLP metrics, logs and traces. SIOps detects failing checkout requests, captures the incident window and ranks `inventory` first. Open `./siops-demo/report.html` in a browser to see the alert, evidence and trace topology.
+
+In **Trace dependencies**, open a service or follow a neighbor link to see its observed callers and callees. Expand **All observed edges** for the complete table.
 
 The demo also saves `./siops-demo/incident.zip` with the report, verified evidence and the replay bundle. Unpack it on the same or another machine with SIOps installed.
 
