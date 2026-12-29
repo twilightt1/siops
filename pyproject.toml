@@ -37,6 +37,7 @@ only-include = [
     "examples/custom_ranker.py",
     "examples/custom_scheduler.py",
     "examples/make_sample_bundle.py",
+    "docs/architecture.md",
     "docs/developer-guide.md",
     "CHANGELOG.md",
     "CONTRIBUTING.md",

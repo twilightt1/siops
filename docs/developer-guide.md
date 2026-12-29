@@ -2,6 +2,8 @@
 
 SIOps exposes Python protocols for telemetry readers, anomaly detectors, and rankers. Pass an implementation directly to the investigation engine. No plugin registration is required.
 
+See [SIOps architecture](architecture.md) for the alert-to-replay flow and the files each stage writes.
+
 ## Telemetry readers
 
 Implement [TelemetryReader](../src/siops/telemetry/reader.py) with `get_services`, `query_metrics`, `search_logs`, and `get_traces`. Return normalized models from [siops.telemetry](../src/siops/telemetry/__init__.py).
