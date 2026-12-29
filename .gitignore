@@ -12,3 +12,9 @@ __pycache__/
 build/
 dist/
 *.egg-info/
+
+# Local planning and research documents
+[Aa][Gg][Ee][Nn][Tt][Ss].[Mm][Dd]
+[Gg][Oo][Aa][Ll].[Mm][Dd]
+[Rr][Ee][Ss][Ee][Aa][Rr][Cc][Hh].[Mm][Dd]
+[Rr][Oo][Aa][Dd][Mm][Aa][Pp].[Mm][Dd]
