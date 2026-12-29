@@ -221,9 +221,10 @@ def verify_release(
     print(
         f"{tag} on {platform.system()} {platform.machine()}, Python {platform.python_version()}"
     )
+    wheel_label = "published" if distribution is None else "local"
     print(
         "Wheel and sdist checksums matched. The rebuilt wheel has the same package "
-        "files and project metadata. The published wheel reproduced all five demo "
+        f"files and project metadata. The {wheel_label} wheel reproduced all five demo "
         "queries, regenerated the incident report, and ran the offline benchmark."
     )
 
