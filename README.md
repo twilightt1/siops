@@ -443,6 +443,8 @@ windows and an explicitly reported query budget for a fair comparison.
 
 ## Run a live Cart demo
 
+The [14-second walkthrough in Vietnamese](https://github.com/twilightt1/siops/releases/download/v0.1.0a40/siops-live-cart-demo-vi.mp4) shows the alert, the Cart evidence in the incident report, and a matching replay after the stack stops.
+
 With Bash, Git and Docker Compose 2.24.4 or later, run this from the SIOps checkout.
 
 ```sh
