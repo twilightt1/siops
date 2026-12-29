@@ -43,6 +43,7 @@ only-include = [
     "CONTRIBUTING.md",
     "LICENSE",
     "README.md",
+    "SECURITY.md",
     "pyproject.toml",
     "uv.lock",
 ]

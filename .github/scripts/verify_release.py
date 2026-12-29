@@ -107,11 +107,21 @@ def verify_release(tag: str, destination: Path) -> None:
         "All observed edges (1)" in report,
         "The exported report has no trace edge table",
     )
+    run("report", "received", "received-report.html")
+    regenerated = (destination / "received-report.html").read_text(encoding="utf-8")
+    require(
+        "All observed edges (1)" in regenerated
+        and "inventory" in regenerated
+        and 'href="#alert-0001-call-' in regenerated
+        and "Verified" in regenerated,
+        "The regenerated report lacks the inventory evidence or trace dependencies",
+    )
     print(
         f"{tag} on {platform.system()} {platform.machine()}, Python {platform.python_version()}"
     )
     print(
-        "Wheel and sdist checksums matched. The published wheel reproduced all five demo queries."
+        "Wheel and sdist checksums matched. The published wheel reproduced all five "
+        "demo queries and regenerated the incident report."
     )
 
 

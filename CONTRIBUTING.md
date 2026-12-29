@@ -17,6 +17,8 @@ A successful verification reports five verified queries. The replay returns `mat
 
 Use synthetic inputs or a public case ID. Leave private telemetry, credentials, evaluator labels, and research artifacts outside the issue and any pull request.
 
+For suspected security problems, use the private reporting channel described in the [security policy](SECURITY.md).
+
 ## Prepare a change
 
 Fork and clone the repository. [Install uv](https://docs.astral.sh/uv/getting-started/installation/) and run the checks from the repository root.

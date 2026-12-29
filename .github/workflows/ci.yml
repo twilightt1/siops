@@ -58,7 +58,7 @@ jobs:
                   for entry in archive.getmembers() if entry.isfile()
               }
           allowed_files = {
-              "CHANGELOG.md", "CONTRIBUTING.md", "LICENSE", "PKG-INFO", "README.md", "pyproject.toml", "uv.lock",
+              "CHANGELOG.md", "CONTRIBUTING.md", "LICENSE", "PKG-INFO", "README.md", "SECURITY.md", "pyproject.toml", "uv.lock",
               "docs/architecture.md", "docs/developer-guide.md", "examples/custom_ranker.py", "examples/custom_scheduler.py", "examples/make_sample_bundle.py",
           }
           optional_files = {".gitignore"}
@@ -85,6 +85,9 @@ jobs:
             "${demo_run[@]}" siops unpack ./example/incident.zip ./received
             "${demo_run[@]}" siops verify ./received > verified.json
             jq -e '.status == "verified" and .queries == 5 and .verified_queries == 5' verified.json
+            "${demo_run[@]}" siops report ./received ./received-report.html
+            grep -Fq 'All observed edges (1)' ./received-report.html
+            grep -Fq 'href="#alert-0001-call-' ./received-report.html
             "${demo_run[@]}" siops replay ./received alert-0001 ./replayed > replay.json
             jq -e '.status == "matched" and .investigation.candidates[0].service.name == "inventory"' replay.json
             if "${demo_run[@]}" siops investigate ./received/alert-0001/bundle --detector isolation-forest > no-lab.log 2>&1; then
