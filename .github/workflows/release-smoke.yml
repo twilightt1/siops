@@ -41,4 +41,5 @@ jobs:
         shell: pwsh
         env:
           SIOPS_RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag || 'v0.1.0a40' }}
-        run: python .github/scripts/verify_release.py "$env:SIOPS_RELEASE_TAG"
+          SIOPS_PYTHON_VERSION: ${{ matrix.python-version }}
+        run: uv run --no-project --isolated --python "$env:SIOPS_PYTHON_VERSION" python .github/scripts/verify_release.py "$env:SIOPS_RELEASE_TAG"

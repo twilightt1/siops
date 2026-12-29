@@ -116,6 +116,9 @@ def verify_release(tag: str, destination: Path) -> None:
 
 
 def main() -> None:
+    actual = f"{sys.version_info.major}.{sys.version_info.minor}"
+    expected = os.environ.get("SIOPS_PYTHON_VERSION", actual)
+    require(actual == expected, f"Expected Python {expected}, running {actual}")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tag", help="Public SIOps release tag, for example v0.1.0a40.")
     tag = parser.parse_args().tag
