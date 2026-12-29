@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0a32
+
+- Added `siops export --strip-content` to remove raw log text, span names, log query filters, and most telemetry attributes from shareable archives while retaining replayable bundles and rehashed query evidence.
+
 ## 0.1.0a31
 
 - Added `siops benchmark score-triage` for alert detection, delay, and end-to-end RCA scoring from saved triage or watch summaries and evaluator-only incident windows.

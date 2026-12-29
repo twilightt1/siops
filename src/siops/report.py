@@ -155,11 +155,17 @@ def render_triage_report(run_dir: Path, destination: Path) -> Path:
     count = len(sections)
     navigation = f'<nav aria-label="Alerts">{"".join(nav)}</nav>' if nav else ""
     content = "".join(sections) or '<p class="empty">No alerts detected.</p>'
+    content_note = (
+        '<p class="hint">Content-stripped export. Candidate scores are from the original '
+        "investigation. A new replay may produce different results.</p>"
+        if (run_dir / "content-stripped.json").is_file()
+        else ""
+    )
     return write_report(
         destination,
         "SIOps incident report",
         "<header><h1>Incident report</h1>"
         f'<p class="subtitle">{count} {"alert" if count == 1 else "alerts"} · '
         f"{run.failures} consecutive failures to open · {run.recoveries} responses to close</p>"
-        f"</header>{navigation}{content}",
+        f"{content_note}</header>{navigation}{content}",
     )

@@ -447,6 +447,16 @@ uv run --extra lab siops inspect ./received/alert-0001/bundle
 
 Open `received/report.html` in a browser. Use `siops agent` on an exported alert bundle to run a new investigation. The archive includes normalized telemetry and query responses as recorded, which can contain sensitive data. It packages the referenced evidence and bundle files, and it includes `SHA256SUMS` for checking the extracted files.
 
+Use `siops export ./triage-run ./shared.zip --strip-content` to remove
+log bodies and severity text, replace span names, clear log query filters,
+and drop telemetry attributes except normalized trace status. It keeps
+numeric measurements, metric names, service identities, timestamps, and
+trace/span identifiers. Review those retained fields before sharing.
+The export rebuilds evidence checksums and citations for the stripped records.
+The report keeps the original outcomes and labels the export; replay the
+stripped bundle to rerun the investigation on the reduced inputs. The saved
+source run stays intact.
+
 Each line in the probe log carries a timezone-aware `observed_at`, a `service` identity object, and an HTTP `status` or `null` for transport failure. The default opens an alert after two consecutive 5xx or failed probes and closes it after two responses below 500. A gap longer than ten seconds resets a streak. The workflow uses 30 seconds of telemetry on either side of detection and five fixed queries. Run triage after the Collector has flushed the window.
 
 Use `siops watch ./probes.jsonl ./otlp ./live-run` while a producer appends probe outcomes. It emits JSON Lines for alert opening, recovery and completed investigation. It updates `triage.json` as events occur, so `siops report` can read the result while the watcher is running. Investigation starts when the probe stream covers the post-alert window and the five-second Collector settling period has passed.

@@ -8,12 +8,26 @@ from shutil import copytree
 from zipfile import ZipFile
 
 import pytest
+from pydantic import JsonValue
 from typer.testing import CliRunner
 
 from siops.adapters.otlp import OTLPFileReader
+from siops.agent.investigation import Investigator, Policy
 from siops.alerts import ProbeOutcome, detect_alerts
 from siops.cli import app
-from siops.telemetry import ServiceId, TimeWindow, TraceQuery
+from siops.telemetry import (
+    Incident,
+    LogQuery,
+    LogRecord,
+    MetricPoint,
+    MetricQuery,
+    ServiceId,
+    Signal,
+    TimeWindow,
+    TraceQuery,
+    TraceSpan,
+)
+from siops.telemetry.bundle import write_incident_bundle
 from siops.telemetry.replay import ReplayReader
 from siops.triage import TriageRun, TriageSession, triage_probes
 from siops.watch import WatchEvent, watch_probes
@@ -257,6 +271,140 @@ def test_triage_cli_captures_label_free_window_and_replays(
     assert missing.exit_code == 1, missing.output
     assert json.loads(missing.stdout)["issues"][0]["reason"] == "missing"
     assert not artifact.exists()
+
+
+def test_stripped_archive_removes_content_and_keeps_verifiable_replay(
+    tmp_path: Path,
+) -> None:
+    cart = ServiceId(name="cart", namespace="shop")
+    secret = "PRIVATE-ARCHIVE-CANARY"
+    fields: dict[str, JsonValue] = {"example.secret": secret}
+    window = TimeWindow(start=_BASE, end=_probe(13, 204).observed_at)
+    bundle = write_incident_bundle(
+        tmp_path / "recorded",
+        incident=Incident(
+            incident_id="recording",
+            observation_start=window.start,
+            observation_end=window.end,
+            available_signals=tuple(Signal),
+            source="fixture",
+        ),
+        services=(cart,),
+        metrics=[
+            MetricPoint(
+                service=cart,
+                source="fixture",
+                attributes=fields,
+                name="latency",
+                value=2 if t < 6 else 25,
+                timestamp=_probe(t, 204).observed_at,
+            )
+            for t in range(2, 10)
+        ],
+        logs=[
+            LogRecord(
+                service=cart,
+                source="fixture",
+                attributes=fields,
+                timestamp=_probe(t, 204).observed_at,
+                body=secret,
+                severity_text=secret,
+            )
+            for t in range(6, 10)
+        ],
+        traces=[
+            TraceSpan(
+                service=cart,
+                source="fixture",
+                name=secret,
+                trace_id="trace",
+                span_id="child",
+                parent_span_id="parent",
+                start=_probe(7, 204).observed_at,
+                end=_probe(8, 204).observed_at,
+                attributes=fields | {"otel.status_code": "ERROR"},
+            ),
+        ],
+    )
+    run = tmp_path / "triaged"
+    outcomes = [_probe(t, 500 if 5 <= t <= 9 else 204) for t in range(14)]
+    (entry,) = triage_probes(
+        outcomes,
+        bundle,
+        run,
+        bundle_input=True,
+        window=timedelta(seconds=4),
+        investigator=Investigator(Policy.FIXED, log_contains=secret),
+    ).entries
+    before = entry.investigation
+    assert before is not None and before.candidates
+    original = {
+        path.relative_to(run): path.read_bytes()
+        for path in run.rglob("*")
+        if path.is_file()
+    }
+    archive = tmp_path / "shared.zip"
+    runner = CliRunner()
+    made = runner.invoke(app, ["export", str(run), str(archive), "--strip-content"])
+    assert made.exit_code == 0, made.output
+    extracted = tmp_path / "shared"
+    with ZipFile(archive) as zipped:
+        for row in zipped.read("SHA256SUMS").decode().splitlines():
+            digest, name = row.split("  ", 1)
+            assert sha256(zipped.read(name)).hexdigest() == digest
+        zipped.extractall(extracted)
+    verified = runner.invoke(app, ["verify", str(extracted)])
+    assert verified.exit_code == 0, verified.output
+    assert json.loads(verified.stdout)["verified_queries"] == 3
+    assert "Content-stripped export" in (extracted / "report.html").read_text()
+    assert (extracted / "content-stripped.json").is_file()
+    for path in extracted.rglob("*.json"):
+        assert secret not in path.read_text()
+
+    (shared,) = TriageRun.model_validate_json(
+        (extracted / "triage.json").read_bytes()
+    ).entries
+    after = shared.investigation
+    assert after is not None and after.log_contains is None
+    assert [item.score for item in after.candidates] == [
+        item.score for item in before.candidates
+    ]
+    assert all(
+        call.evidence != prev.evidence
+        for call, prev in zip(after.calls, before.calls, strict=True)
+    )
+    assert {ref for candidate in after.candidates for ref in candidate.evidence} <= {
+        call.evidence for call in after.calls
+    }
+    replay_bundle = extracted / shared.incident_id / "bundle"
+    reader = ReplayReader.from_bundle(replay_bundle)
+    assert reader.get_services().records == (cart,)
+    assert all(
+        not sample.attributes
+        for sample in reader.query_metrics(MetricQuery(window=shared.window)).records
+    )
+    logs = reader.search_logs(LogQuery(window=shared.window)).records
+    assert len(logs) == 4 and all(
+        log.body == "" and log.severity_text is None and not log.attributes
+        for log in logs
+    )
+    (trace,) = reader.get_traces(TraceQuery(window=shared.window)).records
+    assert trace.attributes == {"otel.status_code": "ERROR"}
+    assert (trace.name, trace.trace_id, trace.parent_span_id) == (
+        "operation",
+        "trace",
+        "parent",
+    )
+
+    repeated = tmp_path / "shared-again.zip"
+    result = runner.invoke(app, ["export", str(extracted), str(repeated)])
+    assert result.exit_code == 0, result.output
+    with ZipFile(repeated) as zipped, ZipFile(archive) as first:
+        assert zipped.read("content-stripped.json") == first.read(
+            "content-stripped.json"
+        )
+        assert zipped.read("triage.json") == first.read("triage.json")
+    assert all((run / path).read_bytes() == value for path, value in original.items())
 
 
 def test_prepare_triage_replays_multiple_runs_without_reusing_alert_ids(

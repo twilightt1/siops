@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 import pyarrow as pa  # type: ignore[import-untyped]
 import pyarrow.parquet as pq  # type: ignore[import-untyped]
 
+from .content import stripped_attributes, stripped_fields
 from .models import (
     Incident,
     LogRecord,
@@ -99,6 +100,50 @@ def _write_signal(
                 )
                 rows.append(row)
             writer.write_table(pa.Table.from_pylist(rows, schema=schema))
+
+
+def copy_inventory_without_metadata(source: Path, target: Path) -> None:
+    """Rewrite only the standard service identity columns and schema."""
+    if source.is_symlink() or not source.is_file():
+        raise ValueError(f"expected a local file: {source.name}")
+    table = pq.read_table(source, columns=_IDENTITY.names)
+    pq.write_table(pa.Table.from_arrays(table.columns, schema=_IDENTITY), target)
+
+
+def copy_signal_without_content(source: Path, target: Path, signal: Signal) -> None:
+    """Project a signal file to the standard schema while dropping content fields."""
+    if source.is_symlink() or not source.is_file():
+        raise ValueError(f"expected a local file: {source.name}")
+    schema = _SIGNAL_SCHEMAS[signal]
+    fields = stripped_fields(signal)
+    removed = set(fields) | {"attributes_json"}
+    columns = [name for name in schema.names if name not in removed]
+    if signal is Signal.TRACES:
+        columns.append("attributes_json")
+    with (
+        pq.ParquetFile(source) as original,
+        pq.ParquetWriter(target, schema, compression="zstd") as writer,
+    ):
+        for batch in original.iter_batches(batch_size=16_384, columns=columns):
+            arrays = {name: batch.column(name) for name in columns}
+            attributes = (
+                [
+                    json.dumps(stripped_attributes(signal, json.loads(value or "{}")))
+                    for value in arrays["attributes_json"].to_pylist()
+                ]
+                if signal is Signal.TRACES
+                else ["{}"] * batch.num_rows
+            )
+            arrays["attributes_json"] = pa.array(attributes, type=_STRING)
+            for name, value in fields.items():
+                arrays[name] = pa.repeat(
+                    pa.scalar(value, type=schema.field(name).type), batch.num_rows
+                )
+            writer.write_table(
+                pa.Table.from_arrays(
+                    [arrays[name] for name in schema.names], schema=schema
+                )
+            )
 
 
 def write_incident_bundle(

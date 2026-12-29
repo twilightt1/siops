@@ -211,3 +211,15 @@ the official case IDs and answer fields. The service ranks use unqualified
 names. `predictions.jsonl` carries observed query and token costs when present.
 `export.json` records the selection and the number of nonempty rankings.
 Keep the matched `answers.jsonl` on the evaluator side.
+
+
+## Content-stripped triage exports
+
+Pass `strip_content=True` to `export_triage_run` in `siops.export` to
+create a new replayable ZIP using the standard bundle schema. The export
+writes `content-stripped.json` and a new checksum manifest. It keeps the
+historical query statuses and ranking, while rewriting each response and
+its references. Log responses retain the originally selected rows with
+blank bodies, and the query filter is removed from the artifact. Verify
+checks the integrity and metadata of the exported evidence. A new replay
+can legitimately return different observations or ranks.
