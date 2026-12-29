@@ -1,0 +1,121 @@
+{
+  "schema_version": "0.2",
+  "cases": [
+    {
+      "id": "ob-009"
+    },
+    {
+      "id": "ob-022"
+    },
+    {
+      "id": "ob-023"
+    },
+    {
+      "id": "ob-027"
+    },
+    {
+      "id": "ob-028"
+    },
+    {
+      "id": "ob-030"
+    },
+    {
+      "id": "ob-037"
+    },
+    {
+      "id": "ob-039"
+    },
+    {
+      "id": "ob-042"
+    },
+    {
+      "id": "ob-045"
+    },
+    {
+      "id": "ob-056"
+    },
+    {
+      "id": "ob-057"
+    },
+    {
+      "id": "ob-059"
+    },
+    {
+      "id": "ob-061"
+    },
+    {
+      "id": "ob-075"
+    },
+    {
+      "id": "ob-084"
+    },
+    {
+      "id": "ob-085"
+    },
+    {
+      "id": "ob-090"
+    }
+  ],
+  "conditions": [
+    {
+      "name": "full",
+      "seeds": [
+        4101
+      ]
+    },
+    {
+      "name": "mask30-cells",
+      "mask_percent": 30,
+      "seeds": [
+        4101,
+        4102,
+        4103,
+        4104,
+        4105
+      ]
+    },
+    {
+      "name": "mask30-service-clustered",
+      "mask_percent": 30,
+      "mask_mode": "service-clustered",
+      "seeds": [
+        4101,
+        4102,
+        4103,
+        4104,
+        4105
+      ]
+    },
+    {
+      "name": "metrics-delay30",
+      "seeds": [
+        4101
+      ],
+      "delay_seconds": {
+        "metrics": 30
+      }
+    }
+  ],
+  "arms": [
+    {
+      "name": "fixed",
+      "mode": "agent",
+      "policy": "fixed"
+    },
+    {
+      "name": "fixed-prefix",
+      "mode": "agent",
+      "policy": "fixed",
+      "explore_services": 4
+    },
+    {
+      "name": "adaptive-prefix",
+      "mode": "agent",
+      "policy": "adaptive",
+      "explore_services": 4
+    }
+  ],
+  "window_seconds": 60,
+  "queries": 5,
+  "timeout_seconds": 30
+}

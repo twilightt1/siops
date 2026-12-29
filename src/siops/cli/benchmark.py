@@ -29,6 +29,7 @@ from siops.benchmark_rcaeval_source import (
 from siops.benchmark_report import render_benchmark_report
 from siops.benchmark_selective import risk_coverage
 from siops.benchmark_triage import prepare_triage_benchmark
+from siops.benchmark_verification import verify_benchmark_evidence
 from siops.verification import read_triage_run
 
 app = typer.Typer(help="Replay and score known-incident RCA benchmarks.")
@@ -174,6 +175,21 @@ def predict(
         typer.echo(str(error), err=True)
         raise typer.Exit(1) from None
     typer.echo(str(output / "predictions.json"))
+
+
+@app.command()
+def verify(
+    run: Annotated[Path, typer.Argument(help="Run directory from benchmark predict.")],
+) -> None:
+    """Check the saved agent query artifacts and candidate citations."""
+    try:
+        result = verify_benchmark_evidence(run)
+    except (OSError, ValueError) as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from None
+    typer.echo(result.model_dump_json(indent=2))
+    if result.status == "failed":
+        raise typer.Exit(1)
 
 
 @app.command()

@@ -35,6 +35,7 @@ def test_score_reports_selective_accuracy_and_resamples_groups(tmp_path: Path) -
     )
     root = ServiceId(name="inventory")
     wrong = ServiceId(name="checkout")
+    other = (ServiceId(name="gateway"), ServiceId(name="log-shipper"))
     # One one-case group gains both seeds. The two-case group loses two of
     # four seeds. Every case has the same weight in the reported point estimate.
     correct_fixed = {("two", 7), ("two", 8), ("three", 7)}
@@ -43,17 +44,23 @@ def test_score_reports_selective_accuracy_and_resamples_groups(tmp_path: Path) -
     for arm, hits in zip(arms, (correct_fixed, correct_adaptive), strict=True):
         for case in ids:
             for seed in seeds:
+                ranking: tuple[ServiceId, ...]
+                if (case, seed) in hits:
+                    ranking = (root,)
+                elif seed == 7:
+                    ranking = (wrong, root)
+                else:
+                    ranking = (wrong, *other, root)
                 report = InvestigationReport(
                     policy=Policy.FIXED,
                     stop_reason=StopReason.BUDGET,
                     abstained=arm == "fixed",
                     calls=(),
-                    candidates=(
+                    candidates=tuple(
                         SupportedCandidate(
-                            service=root if (case, seed) in hits else wrong,
-                            score=1,
-                            evidence=(),
-                        ),
+                            service=service, score=len(ranking) - index, evidence=()
+                        )
+                        for index, service in enumerate(ranking)
                     ),
                 )
                 predictions.append(
@@ -104,7 +111,10 @@ def test_score_reports_selective_accuracy_and_resamples_groups(tmp_path: Path) -
     assert scored.exit_code == 0, scored.output
     evaluation = json.loads(scored.stdout)
     fixed, adaptive = evaluation["summaries"]
+    assert evaluation["schema_version"] == "0.3"
     assert fixed["top1"] == adaptive["top1"] == 0.5
+    assert fixed["top3"] == adaptive["top3"] == 4 / 6
+    assert fixed["top5"] == adaptive["top5"] == 1
     assert fixed["coverage"] == fixed["operational_top1"] == 0
     assert fixed["selective_accuracy"] is None
     assert adaptive["coverage"] == 1
@@ -131,6 +141,7 @@ def test_score_reports_selective_accuracy_and_resamples_groups(tmp_path: Path) -
     assert rendered.exit_code == 0, rendered.output
     html = page.read_text()
     assert '<section id="condition-mask">' in html
+    assert "Top-3" in html and "Top-5" in html
     assert "95% interval" in html and "2 groups" in html
     assert "[-50.0, +100.0] pp" in html
     assert "private-a" not in html and "private-b" not in html

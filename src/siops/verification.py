@@ -1,9 +1,10 @@
-"""Read-only checks of the evidence referenced by a saved triage run."""
+"""Read-only checks of query artifacts and candidate citations."""
 
 from pathlib import Path
 from typing import Literal
 
 from siops.agent.evidence import EvidenceStore
+from siops.agent.investigation import InvestigationReport
 from siops.agent.tools import ToolCall
 from siops.telemetry import Availability, ServiceId, TimeWindow
 from siops.telemetry.models import TelemetryModel
@@ -82,45 +83,59 @@ def check_call_artifact(
     return None
 
 
+def verify_investigation_evidence(
+    incident_id: str,
+    report: InvestigationReport,
+    store: EvidenceStore | None,
+) -> tuple[int, tuple[EvidenceIssue, ...]]:
+    """Verify the saved calls and service-specific citations in one report."""
+    issues = []
+    verified = 0
+    supported = set()
+    for call in report.calls:
+        issue = check_call_artifact(store, incident_id, call)
+        if issue is None:
+            verified += 1
+            if call.evidence and call.status == Availability.OK and not call.late:
+                supported.add((call.service, call.evidence))
+        else:
+            issues.append(
+                EvidenceIssue(
+                    incident_id=incident_id,
+                    reason=issue,
+                    query=call.number,
+                    artifact_id=call.evidence.artifact_id if call.evidence else None,
+                )
+            )
+    for candidate in report.candidates:
+        for ref in candidate.evidence or (None,):
+            if (candidate.service, ref) not in supported:
+                issues.append(
+                    EvidenceIssue(
+                        incident_id=incident_id,
+                        reason="unsupported_candidate",
+                        service=candidate.service,
+                        artifact_id=ref.artifact_id if ref else None,
+                    )
+                )
+    return verified, tuple(issues)
+
+
 def verify_triage_evidence(run_dir: Path) -> VerificationReport:
     run = read_triage_run(run_dir)
-    issues = []
+    issues: list[EvidenceIssue] = []
     queries = verified = 0
     for entry in run.entries:
         report = entry.investigation
         if report is None:
             continue
         store = evidence_store(run_dir / entry.incident_id / "evidence")
-        supported = set()
-        for call in report.calls:
-            queries += 1
-            issue = check_call_artifact(store, entry.incident_id, call)
-            if issue is None:
-                verified += 1
-                if call.evidence and call.status == Availability.OK and not call.late:
-                    supported.add((call.service, call.evidence))
-            else:
-                issues.append(
-                    EvidenceIssue(
-                        incident_id=entry.incident_id,
-                        reason=issue,
-                        query=call.number,
-                        artifact_id=call.evidence.artifact_id
-                        if call.evidence
-                        else None,
-                    )
-                )
-        for candidate in report.candidates:
-            for ref in candidate.evidence or (None,):
-                if (candidate.service, ref) not in supported:
-                    issues.append(
-                        EvidenceIssue(
-                            incident_id=entry.incident_id,
-                            reason="unsupported_candidate",
-                            service=candidate.service,
-                            artifact_id=ref.artifact_id if ref else None,
-                        )
-                    )
+        count, problems = verify_investigation_evidence(
+            entry.incident_id, report, store
+        )
+        queries += len(report.calls)
+        verified += count
+        issues.extend(problems)
     return VerificationReport(
         status="failed" if issues else "verified",
         alerts=len(run.entries),

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "SIOps"
-version = "0.1.0a40"
+version = "0.1.0a41"
 description = "Python toolkit for root cause analysis of microservice incidents."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -40,6 +40,8 @@ only-include = [
     "docs/architecture.md",
     "docs/developer-guide.md",
     "CHANGELOG.md",
+    "CITATION.cff",
+    "CODE_OF_CONDUCT.md",
     "CONTRIBUTING.md",
     "LICENSE",
     "README.md",
