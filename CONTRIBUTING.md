@@ -1,5 +1,7 @@
 # Contribute to SIOps
 
+See the [code of conduct](CODE_OF_CONDUCT.md) for project discussions and the [roadmap](ROADMAP.md) for current priorities.
+
 ## Report a reproducible problem
 
 Start with the [installed quickstart](README.md#install-the-alpha) if the problem is with installation or the CLI. The offline demo generates a small incident you can use in a public report. Run the following commands in a directory where the output paths are new.

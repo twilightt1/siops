@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0a41
+
+- Added `siops benchmark verify` to check query artifacts and candidate citations using the prediction run directory.
+- Added Top-3 and Top-5 to benchmark scores and HTML reports. Score files now use schema 0.3. The report reader still accepts earlier score files.
+- Added matched-access RE2-OnlineBoutique protocols for the fifth-query comparison and the published BARO ranker.
+
 ## 0.1.0a40
 
 - Added the `telemetry` extra for capture, report, and deterministic replay with DuckDB and PyArrow. The `lab` extra still includes those dependencies and scikit-learn for Isolation Forest.

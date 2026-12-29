@@ -357,6 +357,8 @@ class BenchmarkSummary(TelemetryModel):
     arm: Identifier
     observations: int
     top1: float
+    top3: float | None = None
+    top5: float | None = None
     mrr: float
     operational_top1: float
     coverage: float
@@ -401,7 +403,7 @@ class BenchmarkRunInfo(TelemetryModel):
 
 
 class BenchmarkEvaluation(TelemetryModel):
-    schema_version: Literal["0.1", "0.2"] = "0.2"
+    schema_version: Literal["0.1", "0.2", "0.3"] = "0.3"
     summaries: tuple[BenchmarkSummary, ...]
     comparisons: tuple[PairedComparison, ...]
     run: BenchmarkRunInfo | None = None
@@ -426,6 +428,8 @@ def _summarize(
         arm=arm,
         observations=len(rows),
         top1=mean(rank == 1 for _, rank in rows),
+        top3=mean(0 < rank <= 3 for _, rank in rows),
+        top5=mean(0 < rank <= 5 for _, rank in rows),
         mrr=mean(1 / rank if rank else 0 for _, rank in rows),
         operational_top1=correct / len(rows),
         coverage=len(answered) / len(rows),

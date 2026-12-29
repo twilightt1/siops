@@ -58,7 +58,7 @@ jobs:
                   for entry in archive.getmembers() if entry.isfile()
               }
           allowed_files = {
-              "CHANGELOG.md", "CONTRIBUTING.md", "LICENSE", "PKG-INFO", "README.md", "SECURITY.md", "pyproject.toml", "uv.lock",
+              "CHANGELOG.md", "CITATION.cff", "CODE_OF_CONDUCT.md", "CONTRIBUTING.md", "LICENSE", "PKG-INFO", "README.md", "SECURITY.md", "pyproject.toml", "uv.lock",
               "docs/architecture.md", "docs/developer-guide.md", "examples/custom_ranker.py", "examples/custom_scheduler.py", "examples/make_sample_bundle.py",
           }
           optional_files = {".gitignore"}
@@ -90,6 +90,10 @@ jobs:
             grep -Fq 'href="#alert-0001-call-' ./received-report.html
             "${demo_run[@]}" siops replay ./received alert-0001 ./replayed > replay.json
             jq -e '.status == "matched" and .investigation.candidates[0].service.name == "inventory"' replay.json
+            "${demo_run[@]}" siops benchmark prepare-triage ./prepared ./received
+            "${demo_run[@]}" siops benchmark predict ./prepared/benchmark.json ./prepared/bundles ./benchmark-run
+            "${demo_run[@]}" siops benchmark verify ./benchmark-run > benchmark-verified.json
+            jq -e '.status == "verified" and .agent_predictions == 4 and .queries == 20 and .queries == .verified_queries' benchmark-verified.json
             if "${demo_run[@]}" siops investigate ./received/alert-0001/bundle --detector isolation-forest > no-lab.log 2>&1; then
               exit 1
             fi

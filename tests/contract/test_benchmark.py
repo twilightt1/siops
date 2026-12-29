@@ -136,6 +136,71 @@ def test_replay_then_score_uses_separate_inputs_and_keeps_pairs(
     assert invalid.exit_code == 1 and "one entry per benchmark case" in invalid.stderr
 
 
+def test_verify_benchmark_checks_agent_artifacts_without_labels(
+    tmp_path: Path, benchmark_bundles: Path
+) -> None:
+    manifest = BenchmarkManifest.model_validate(
+        {
+            "cases": [{"id": "case-001"}],
+            "conditions": [{"name": "full"}],
+            "arms": [
+                {
+                    "name": "prioritized",
+                    "mode": "agent",
+                    "priorities": [
+                        ServiceId(name="inventory", namespace="shop").model_dump()
+                    ],
+                },
+                {"name": "snapshot", "mode": "snapshot"},
+            ],
+            "queries": 1,
+        }
+    )
+    run = tmp_path / "run"
+    ledger = predict_benchmark(manifest, benchmark_bundles, run)
+    agent, _ = ledger.predictions
+    assert isinstance(agent.report, InvestigationReport)
+    (call,) = agent.report.calls
+    assert call.evidence is not None
+    assert agent.report.candidates
+    evidence = run / "evidence" / "case-001" / "full" / "0"
+    directory = evidence / "prioritized"
+    artifact = directory / f"{call.evidence.artifact_id}.json"
+
+    runner = CliRunner()
+    args = ["benchmark", "verify", str(run)]
+    verified = runner.invoke(app, args)
+    assert verified.exit_code == 0, verified.output
+    assert json.loads(verified.stdout) == {
+        "status": "verified",
+        "agent_predictions": 1,
+        "snapshot_predictions": 1,
+        "queries": 1,
+        "verified_queries": 1,
+        "issues": [],
+    }
+
+    original = artifact.read_bytes()
+    artifact.write_text("{}", encoding="utf-8")
+    failed = runner.invoke(app, args)
+    assert failed.exit_code == 1
+    issues = json.loads(failed.stdout)["issues"]
+    assert [(issue["reason"], issue["arm"]) for issue in issues] == [
+        ("invalid", "prioritized"),
+        ("unsupported_candidate", "prioritized"),
+    ]
+    assert all(issue["artifact_id"] == call.evidence.artifact_id for issue in issues)
+
+    artifact.write_bytes(original)
+    evidence.rename(run / "moved")
+    evidence.symlink_to(run / "moved", target_is_directory=True)
+    failed = runner.invoke(app, args)
+    assert failed.exit_code == 1
+    details = json.loads(failed.stdout)
+    assert details["verified_queries"] == 0
+    assert details["issues"][0]["reason"] == "missing"
+
+
 def test_query_budget_overrides_preserve_mask_and_enforce_caps(
     tmp_path: Path, benchmark_bundles: Path
 ) -> None:
