@@ -53,9 +53,11 @@ uv build --python 3.12
 
 GitHub Actions runs these checks on Python 3.11 and 3.12. The source distribution includes the SDK and CLI source, tests, synthetic examples, developer guide and lockfile.
 
+The [dependency audit workflow](https://github.com/twilightt1/siops/actions/workflows/dependency-audit.yml) also checks the lockfile weekly on the default branch. Maintainers can run it manually from GitHub Actions.
+
 The [public release smoke workflow](.github/workflows/release-smoke.yml) checks the uploaded artifact hashes, rebuilds the wheel from the published source distribution, and compares package files, project metadata, and entry points. It also reruns the installed demo on Linux, macOS, and Windows with Python 3.11 and 3.12.
 
-See [Contributing](CONTRIBUTING.md) to reproduce a problem or prepare a change. The [architecture guide](ARCHITECTURE.md) follows an incident from alert to replay. The [developer guide](docs/developer-guide.md) covers telemetry readers, detectors, rankers, and query schedulers.
+See [Contributing](CONTRIBUTING.md) to reproduce a problem or prepare a change. The [architecture guide](docs/architecture.md) follows an incident from alert to replay. The [developer guide](docs/developer-guide.md) covers telemetry readers, detectors, rankers, and query schedulers.
 
 To share results from another installation or benchmark run, use the [reproduction report form](https://github.com/twilightt1/siops/issues/new?template=reproduction.yml).
 
