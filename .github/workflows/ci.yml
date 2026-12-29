@@ -10,6 +10,37 @@ permissions:
   contents: read
 
 jobs:
+  public-paths:
+    name: Public repository paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check for local-only documents
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          paths=(
+            ':(glob,icase)**/AGENTS.md' ':(glob,icase)**/GOAL.md'
+            ':(glob,icase)**/RESEARCH.md' ':(glob,icase)**/ROADMAP.md'
+          )
+          empty_tree=$(git hash-object -t tree /dev/null)
+          present=$(git diff-tree -r --no-commit-id --name-only "$empty_tree" HEAD -- "${paths[@]}")
+          revision=HEAD
+          if [[ -n "$BASE_SHA" && ! "$BASE_SHA" =~ ^0+$ ]]; then
+            revision="$BASE_SHA..HEAD"
+          fi
+          introduced=$(git rev-list "$revision" |
+            git diff-tree --stdin --root -m -r --no-commit-id --name-only --no-renames --diff-filter=d -- "${paths[@]}")
+          if [[ -n "$present" || -n "$introduced" ]]; then
+            printf 'Local-only documents found in the proposed history.\n' >&2
+            exit 1
+          fi
+
   quality:
     runs-on: ubuntu-latest
     timeout-minutes: 10
