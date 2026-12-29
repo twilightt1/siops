@@ -8,6 +8,7 @@ from typer.testing import CliRunner
 
 from siops.agent.evidence import EvidenceStore
 from siops.agent.investigation import Investigator, Policy, StopReason
+from siops.agent.scheduling import QueryCell, SchedulingContext
 from siops.agent.tools import InvestigationTools
 from siops.cli import app
 from siops.rca.detectors import RobustDetector
@@ -116,6 +117,41 @@ def test_adaptive_uses_returned_evidence_to_change_the_next_query(
     assert {
         adaptive_store.load(ref)["signal"] for ref in predicted.candidates[0].evidence
     } == {"metrics", "logs"}
+
+
+def test_scheduler_counts_truncated_responses_without_scoring_them(
+    tmp_path: Path,
+) -> None:
+    reader = _bundle(tmp_path)
+
+    class Scheduler:
+        name = "observed-window"
+
+        def choose(self, context: SchedulingContext) -> QueryCell:
+            cell = QueryCell(ORDERS, Signal.METRICS)
+            result = context.observations[cell]
+            assert result.truncated and result.records == result.reference_records == 3
+            assert result.incident_records == 0
+            assert result.latest_at == START + timedelta(seconds=2)
+            assert not context.scores
+            return QueryCell(ORDERS, Signal.LOGS)
+
+    tools = InvestigationTools(
+        reader,
+        reader.incident,
+        [ORDERS, UI],
+        EvidenceStore(tmp_path / "evidence"),
+        max_queries=2,
+        timeout_seconds=10,
+    )
+    report = Investigator(
+        Policy.FIXED,
+        record_limit=3,
+        explore_services=1,
+        scheduler=Scheduler(),
+    ).run(tools, [ORDERS, UI], reference=REFERENCE, incident=INCIDENT)
+    assert [call.signal for call in report.calls] == [Signal.METRICS, Signal.LOGS]
+    assert report.abstained
 
 
 def test_agent_abstains_with_only_masked_data_even_with_a_strong_priority(

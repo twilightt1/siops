@@ -354,6 +354,11 @@ A scheduler chooses the next service and modality from the remaining query
 cells. The manifest selects it by name and the Python caller registers the
 implementation. SIOps runs the queries and scores their evidence.
 
+A scheduler can inspect counts by reference and incident window, the
+latest event timestamp, and truncation for previously queried cells.
+Inspect these summaries when a successful response may contain only
+reference-period telemetry. See the [SDK guide](docs/developer-guide.md#query-scheduling).
+
 ### View benchmark results offline
 
 ```sh

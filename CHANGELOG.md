@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0a35
+
+- Added bounded observation summaries to the scheduler SDK, including reference and incident row counts, latest event timestamps, and truncation for admitted query responses.
+
 ## 0.1.0a34
 
 - Added reproducible per-modality arrival delays for replay readers, benchmark conditions, and the offline agent. Benchmark reports show the configured delays.

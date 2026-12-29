@@ -14,6 +14,8 @@ from siops.rca.rankers import service_key
 from siops.telemetry import (
     Availability,
     LogQuery,
+    LogRecord,
+    MetricPoint,
     MetricQuery,
     ServiceId,
     Signal,
@@ -25,8 +27,14 @@ from siops.telemetry.models import NonEmptyText, TelemetryModel
 from siops.telemetry.reader import LogSubstring
 
 from .evidence import EvidenceRef
-from .scheduling import QueryCell, QueryScheduler, SchedulingContext
-from .tools import InvestigationTools, ToolBudgetExhausted, ToolCall, ToolExecutionError
+from .scheduling import QueryCell, QueryObservation, QueryScheduler, SchedulingContext
+from .tools import (
+    InvestigationTools,
+    Observation,
+    ToolBudgetExhausted,
+    ToolCall,
+    ToolExecutionError,
+)
 
 DEFAULT_LOG_CONTAINS = "error"
 
@@ -77,8 +85,24 @@ class InvestigationReport(TelemetryModel):
 @dataclass(frozen=True)
 class _ObservationScore:
     value: float
-    artifact: EvidenceRef
+    response: Observation[MetricPoint] | Observation[LogRecord] | Observation[TraceSpan]
     raw_metric: float | None = None
+
+    def summarize(
+        self, reference: TimeWindow, incident: TimeWindow
+    ) -> QueryObservation:
+        result = self.response.result
+        times = tuple(
+            record.start if isinstance(record, TraceSpan) else record.timestamp
+            for record in result.records
+        )
+        return QueryObservation(
+            records=len(times),
+            reference_records=sum(reference.contains(time) for time in times),
+            incident_records=sum(incident.contains(time) for time in times),
+            latest_at=max(times, default=None),
+            truncated=result.truncated,
+        )
 
 
 def _change(
@@ -178,6 +202,7 @@ class Investigator:
         scores: dict[ServiceId, dict[Signal, float]] = {}
         raw_scores: dict[ServiceId, float] = {}
         evidence: dict[ServiceId, list[EvidenceRef]] = {}
+        observations: dict[QueryCell, QueryObservation] = {}
         budget = tools.remaining_queries
         exploration = self.explore_services
         if exploration is None:
@@ -191,7 +216,9 @@ class Investigator:
             if step < exploration:
                 index = 0
             else:
-                custom_index = self._scheduled_index(tasks, scores, tools)
+                custom_index = self._scheduled_index(
+                    tasks, scores, tools, observations, reference, incident
+                )
                 if custom_index is not None:
                     index = custom_index
                 elif self._uses_trace_error_evidence and tools.remaining_queries == 1:
@@ -206,11 +233,15 @@ class Investigator:
                 break
             except ToolExecutionError:
                 continue
+            if self.scheduler is not None:
+                observations[task] = observation.summarize(reference, incident)
             if observation.raw_metric is not None:
                 raw_scores[task.service] = observation.raw_metric
             if observation.value > 0:
                 scores.setdefault(task.service, {})[task.signal] = observation.value
-                evidence.setdefault(task.service, []).append(observation.artifact)
+                evidence.setdefault(task.service, []).append(
+                    observation.response.evidence
+                )
 
         candidates = tuple(
             sorted(
@@ -256,6 +287,9 @@ class Investigator:
         tasks: list[QueryCell],
         scores: dict[ServiceId, dict[Signal, float]],
         tools: InvestigationTools,
+        observations: dict[QueryCell, QueryObservation],
+        reference: TimeWindow,
+        incident: TimeWindow,
     ) -> int | None:
         if self.scheduler is None:
             return None
@@ -271,6 +305,9 @@ class Investigator:
                     }
                 ),
                 remaining_queries=tools.remaining_queries,
+                observations=MappingProxyType(observations.copy()),
+                reference=reference,
+                incident=incident,
             )
         )
         if choice is None:
@@ -336,7 +373,7 @@ class Investigator:
                 )
             )
             if observation.result.truncated:
-                return _ObservationScore(0.0, observation.evidence)
+                return _ObservationScore(0.0, observation)
             before = [
                 point
                 for point in observation.result.records
@@ -357,7 +394,7 @@ class Investigator:
                 )
             return _ObservationScore(
                 anomaly.score if anomaly is not None else 0.0,
-                observation.evidence,
+                observation,
                 raw.score if raw is not None else None,
             )
         if task.signal is Signal.LOGS:
@@ -370,7 +407,7 @@ class Investigator:
                 )
             )
             if logs.result.truncated:
-                return _ObservationScore(0.0, logs.evidence)
+                return _ObservationScore(0.0, logs)
             value = _change(
                 sum(
                     reference.contains(record.timestamp)
@@ -383,19 +420,19 @@ class Investigator:
                 reference,
                 incident,
             )
-            return _ObservationScore(value, logs.evidence)
+            return _ObservationScore(value, logs)
         traces = tools.get_traces(
             TraceQuery(window=window, service=task.service, limit=self.record_limit)
         )
         if traces.result.truncated:
-            return _ObservationScore(0.0, traces.evidence)
+            return _ObservationScore(0.0, traces)
         if self._uses_trace_error_evidence:
             value = _trace_error_gain(traces.result.records, reference, incident)
-            return _ObservationScore(value, traces.evidence)
+            return _ObservationScore(value, traces)
         value = _change(
             sum(reference.contains(record.start) for record in traces.result.records),
             sum(incident.contains(record.start) for record in traces.result.records),
             reference,
             incident,
         )
-        return _ObservationScore(value, traces.evidence)
+        return _ObservationScore(value, traces)

@@ -359,7 +359,11 @@ def test_custom_scheduler_is_isolated_and_scoped_to_unasked_queries(
     manifest = BenchmarkManifest.model_validate(
         {
             "cases": [{"id": "case-001"}],
-            "conditions": [{"name": "full"}, {"name": "masked", "mask_percent": 100}],
+            "conditions": [
+                {"name": "full"},
+                {"name": "masked", "mask_percent": 100},
+                {"name": "delayed", "delay_seconds": {"metrics": 15}},
+            ],
             "arms": [
                 {
                     "name": "policy",
@@ -379,14 +383,37 @@ def test_custom_scheduler_is_isolated_and_scoped_to_unasked_queries(
         manifest, benchmark_bundles, output, schedulers={Scheduler.name: Scheduler}
     )
 
-    assert instances == 2
-    assert [ctx.remaining_queries for ctx in contexts] == [2, 1, 2, 1]
+    assert instances == 3
+    assert [ctx.remaining_queries for ctx in contexts] == [2, 1, 2, 1, 2, 1]
     for context in contexts:
         assert context.incident_id == "case-001"
         attempted = {QueryCell(call.service, call.signal) for call in context.calls}
         assert attempted.isdisjoint(context.remaining_cells)
     assert {service.name for service in contexts[0].scores} == {"inventory"}
     assert not contexts[2].scores
+    full, after_followup, masked, _, delayed, _ = contexts
+    assert full.reference is not None and full.incident is not None
+    assert full.reference.end == full.incident.start
+    assert len(full.observations) == 2 and len(after_followup.observations) == 3
+    assert all(
+        (item.records, item.reference_records, item.incident_records) == (30, 15, 15)
+        and item.latest_at is not None
+        and full.incident.contains(item.latest_at)
+        and not item.truncated
+        for item in full.observations.values()
+    )
+    assert all(
+        not item.records and item.latest_at is None
+        for item in masked.observations.values()
+    )
+    assert all(
+        (item.records, item.reference_records, item.incident_records) == (15, 15, 0)
+        and item.latest_at is not None
+        and full.reference.contains(item.latest_at)
+        and not item.truncated
+        for item in delayed.observations.values()
+    )
+    assert all(call.status == "ok" for call in delayed.calls)
     for row in result.predictions:
         report = row.report
         assert isinstance(report, InvestigationReport)

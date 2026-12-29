@@ -60,6 +60,16 @@ outside the remaining plan fail the replay. The manifest names a Python
 implementation supplied by the caller. To use a custom scheduler, run the
 Python SDK or the [scheduler example](../examples/custom_scheduler.py).
 
+A scheduler receives read-only `context.observations`, indexed by
+`QueryCell`. Each completed tool response contributes its returned row
+count, counts in the reference and incident windows, latest event timestamp
+(span start for traces), and truncation flag. The windows are available as
+`context.reference` and `context.incident`. Failed or late calls appear in
+`context.calls` without an observation summary. An unavailable response
+has zero rows and keeps its status in `context.calls`. Use the truncation
+flag when interpreting counts or the latest timestamp. The summary only
+uses the rows already returned within the current query budget.
+
 ## Benchmark replay
 
 Use `fetch_rcaeval_source` from `siops.benchmark_rcaeval_source` to fetch a
